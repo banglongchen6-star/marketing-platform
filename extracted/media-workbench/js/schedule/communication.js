@@ -256,9 +256,13 @@
             <div style="font-size:.66rem;color:var(--text-muted)">自然 ${kpi.totalViews.toFixed(2)} + 投流 ${kpi.totalPromoViews.toFixed(2)}</div>
           </div>
           <div>
-            <div style="font-size:.72rem;color:var(--text-muted)">月总花费</div>
+            <div style="font-size:.72rem;color:var(--text-muted)">已发布花费</div>
             <div style="font-weight:600">¥${kpi.totalSpend.toLocaleString()}</div>
             <div style="font-size:.66rem;color:var(--text-muted)">合作 ¥${kpi.totalPrice.toLocaleString()} + 投流 ¥${kpi.totalPromoCost.toLocaleString()}</div>
+          </div>
+          <div title="本月尚未发布或未填写发布信息的合作预算，不计入已发布花费和CPM">
+            <div style="font-size:.72rem;color:var(--text-muted)">待发布预算</div>
+            <div style="font-weight:600;color:var(--text-secondary)">¥${kpi.pendingBudget.toLocaleString()}</div>
           </div>
           <div>
             <div style="font-size:.72rem;color:var(--text-muted)">CPM</div>
@@ -274,7 +278,7 @@
           </button>
           <button class="btn btn-secondary btn-sm" onclick="CommunicationPage._toggleColPop(event)">${BrandUI.icon('settings')} 自定义列</button>
           <button class="btn btn-secondary btn-sm" onclick="CommunicationIE.openImport()" title="从 Excel 导入">${BrandUI.icon('download')} 导入</button>
-          <button class="btn btn-secondary btn-sm" onclick="CommunicationIE.doExport()" title="导出当前筛选数据到 Excel">${BrandUI.icon('upload')} 导出</button>
+          <button class="btn btn-secondary btn-sm" onclick="CommunicationIE.doExport()" title="导出当前月份、平台和BD的已发布数据到 Excel">${BrandUI.icon('upload')} 导出</button>
           ${frozen ? '' : `<button class="btn btn-primary btn-sm" onclick="CommunicationPage.openEditor()">${BrandUI.icon('plus')} 新增内容</button>`}
           ${state.colPopOpen ? renderColPop() : ''}
         </div>
@@ -841,24 +845,13 @@
   }
 
   function renderListFooter(list, colCount, readOnly = false) {
-    const plat = state.mainPlatform;
-    let totalPrice = 0, totalViews = 0;
-    list.forEach(c => {
-      const r = SD.resolveContent(c);
-      const mainPlat = (c.publications || [])[0]?.platform;
-      // 合作费只在主平台 tab / 全部 计入（避免同步平台 tab 重复）
-      if (plat === '全部' || mainPlat === plat) totalPrice += Number(r.price) || 0;
-      // 播放量只算当前平台的发布行
-      (c.publications || [])
-        .filter(p => plat === '全部' || p.platform === plat)
-        .forEach(p => { totalViews += Number(p.views) || 0; });
-    });
+    const kpi = SD.getPublishedStats(list, { year: state.year, month: state.month, mainPlatform: state.mainPlatform });
     return `
       <tr class="comm-footer-row">
         <td colspan="${colCount + (readOnly ? 1 : 4)}">
-          <span style="color:var(--text-secondary)">合计 ${list.length} 条内容 ·
-          价格 <b style="color:var(--primary)">${SD.feeSymbol()}${totalPrice.toLocaleString()}</b> ·
-          播放量 <b style="color:var(--success)">${totalViews.toFixed(2)} 万</b></span>
+          <span style="color:var(--text-secondary)">已发布合计 ${kpi.contentCount} 条内容 ·
+          合作费 <b style="color:var(--primary)">¥${kpi.totalPrice.toLocaleString()}</b> ·
+          播放量 <b style="color:var(--success)">${kpi.totalViews.toFixed(2)} 万</b></span>
         </td>
       </tr>
     `;
@@ -907,14 +900,7 @@
     const grpOf = bl => { const d = effOf(bl); if (!d) return 2; return d <= todayStr ? 0 : 1; };
     const blocks = [...blockMap.values()];
 
-    // 统计（每个 block = 一条内容记录 = 一笔合同，价格只计一次）
-    let totalViews = 0, totalPrice = 0, totalPubs = 0;
-    const pricedKols = new Set();
-    blocks.forEach(bl => {
-      totalPrice += Number(bl.r.price) || 0;
-      pricedKols.add(bl.kolKey);
-      bl.items.forEach(({ p }) => { totalViews += Number(p.views) || 0; totalPubs++; });
-    });
+    const kpi = SD.getPublishedStats(realList, { year: state.year, month: state.month });
 
     const snapMap = { d0:'当天', d3:'3d', d7:'7d', d30:'30d' };
 
@@ -1062,9 +1048,9 @@
           <tfoot>
             <tr class="comm-footer-row">
               <td colspan="${activeCols.length + 5}">
-                <span style="color:var(--text-secondary)">合计 ${pricedKols.size} 位达人 · ${totalPubs} 条发布 ·
-                价格 <b style="color:var(--primary)">${SD.feeSymbol()}${totalPrice.toLocaleString()}</b> ·
-                播放量 <b style="color:var(--success)">${totalViews.toFixed(2)} 万</b></span>
+                <span style="color:var(--text-secondary)">已发布合计 ${kpi.talentCount} 位达人 · ${kpi.publicationCount} 次发布 ·
+                合作费 <b style="color:var(--primary)">¥${kpi.totalPrice.toLocaleString()}</b> ·
+                播放量 <b style="color:var(--success)">${kpi.totalViews.toFixed(2)} 万</b></span>
                 ${placeholders.length ? `<span style="margin-left:12px;color:var(--text-muted)">· 待填写 ${placeholders.length} 条</span>` : ''}
               </td>
             </tr>

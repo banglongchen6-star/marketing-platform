@@ -89,7 +89,6 @@
 
   function computeData(range) {
     const { start, end } = range;
-    const inRange = (d) => !!d && d >= start && d <= end;
     const platOrder = (SD.listPlatforms ? SD.listPlatforms() : []).map(p => p.name);
 
     const typeMap = {}, perPlatform = {}, perContent = [];
@@ -98,7 +97,7 @@
 
     ((window.DB && window.DB.contents) || []).forEach(c => {
       const pubs = c.publications || [];
-      const monthPubs = pubs.filter(p => inRange(p.date));
+      const monthPubs = SD.getPublishedPublications(c, { start, end });
       if (!monthPubs.length) return;
       const r = SD.resolveContent(c);
       const type = (r.category || '').trim() || '未标注';
@@ -118,7 +117,7 @@
         perPlatform[plat] = (perPlatform[plat] || 0) + 1;
       });
       // 合作费只计入主视频所在区间（与品宣ROI一致），区间内只有同步视频时不重复计费
-      const fee = inRange(pubs[0] && pubs[0].date) ? SD.contentPriceCny(c, r) : 0;
+      const fee = monthPubs.includes(pubs[0]) ? SD.contentPriceCny(c, r) : 0;
       perContent.push({ talent: r.talent, plat: mainPlat, exp: cExp, inter: cInter, likes: cLikes, collects: cCollects, comments: cComments, cost: fee + cPromo });
     });
 

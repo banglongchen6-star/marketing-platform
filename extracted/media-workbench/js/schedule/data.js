@@ -1275,6 +1275,7 @@
       rows = rows.filter(c => {
         const p = (c.publications || [])[0];
         if (p && p.date && p.date.startsWith(monthStr)) return true;
+        if (withPlaceholders && getPublishedPublications(c, { year, month }).length) return true;
         // 无发布日期：用 created_at 判断
         if (!p || !p.date) return (c.created_at || '').startsWith(monthStr);
         return false;
@@ -1503,24 +1504,45 @@
     return price * collabFx({ content: c }).rate;
   }
 
-  /** 月度 KPI：选定月份的总播放/总费用/CPM */
-  function getCommunicationKPI({ year, month, mainPlatform, bd_id } = {}) {
-    const list = listContents({ year, month, mainPlatform, bd_id });
+  // 统一沿用ROI的内容有效性口径；未来发布信息不能使旧空行提前计入。
+  function getPublishedPublications(c, { year, month, mainPlatform, start, end, asOf = todayLocal() } = {}) {
+    const pubs = c.publications || [];
+    const arrived = p => /^\d{4}-\d{2}-\d{2}$/.test(p.date || '') && p.date <= asOf;
+    const hasData = pubs.some(p => arrived(p) && (String(p.link || '').trim()
+      || Number(p.views) > 0 || Number(p.promo_views) > 0 || Number(p.likes) > 0 || Number(p.comments) > 0));
+    if (!hasData) return [];
+    const monthKey = year && month ? `${year}-${pad2(month)}-` : '';
+    return pubs.filter(p => arrived(p) && p.platform
+      && (!monthKey || p.date.startsWith(monthKey))
+      && (!start || p.date >= start) && (!end || p.date <= end)
+      && (!mainPlatform || mainPlatform === '全部' || p.platform === mainPlatform));
+  }
+
+  function listPublishedContents(options = {}) {
+    return listContents({ bd_id: options.bd_id, q: options.q })
+      .filter(c => getPublishedPublications(c, options).length > 0);
+  }
+
+  /** 可传列表以便表尾跟随搜索；与顶部、导出保持相同发布口径。 */
+  function getPublishedStats(list, options = {}) {
     let totalViews = 0;        // 自然播放，单位 万
     let totalPromoViews = 0;   // 投流播放，单位 万
     let totalPrice = 0;        // 达人合作费
     let totalPromoCost = 0;    // 投流花费
     let publicationCount = 0;
+    let contentCount = 0;
+    const talents = new Set();
     list.forEach(c => {
+      const pubs = getPublishedPublications(c, options);
+      if (!pubs.length) return;
+      contentCount++;
       const r = resolveContent(c);
+      talents.add(r.kol_id || ('name:' + r.talent));
       // 合作费(price)只在「主平台 tab / 全部」计入，避免在同步平台 tab 重复计；投流费按平台各自计
-      const _mainPlat = (c.publications || [])[0]?.platform;
-      if (!mainPlatform || mainPlatform === '全部' || _mainPlat === mainPlatform) {
+      if (pubs.includes((c.publications || [])[0])) {
         totalPrice += contentPriceCny(c, r);
       }
-      (c.publications || [])
-        .filter(p => !mainPlatform || mainPlatform === '全部' || p.platform === mainPlatform)
-        .forEach(p => {
+      pubs.forEach(p => {
           totalViews      += Number(p.views)        || 0;          // p.views 已是「万」，与列表/ROI 口径一致，不再换算
           totalPromoViews += Number(p.promo_views)  || 0;          // 已是万
           totalPromoCost  += Number(p.promo_cost)   || 0;
@@ -1531,7 +1553,8 @@
     const totalSpend = totalPrice + totalPromoCost;
     const cpm = totalExposureWan > 0 ? (totalSpend / (totalExposureWan * 10000) * 1000) : 0;
     return {
-      contentCount: list.length,
+      contentCount,
+      talentCount: talents.size,
       publicationCount,
       totalViews,
       totalPromoViews,
@@ -1541,6 +1564,28 @@
       totalSpend,         // 总花费 = 合作费 + 投流费
       cpm: Number(cpm.toFixed(2)),
     };
+  }
+
+  function getCommunicationKPI(options = {}) {
+    const kpi = getPublishedStats(listPublishedContents(options), options);
+    // 预算按主发布日期所在月计；尚未录内容的排期也纳入，重复关联排期只算一次。
+    const seen = new Set(listContents().filter(c => c.schedule_id && getPublishedPublications(c, { asOf: options.asOf }).includes(c.publications?.[0])).map(c => 'schedule:' + c.schedule_id));
+    let pendingBudget = 0;
+    listContents({ year: options.year, month: options.month, bd_id: options.bd_id, withPlaceholders: true }).forEach(c => {
+      const main = (c.publications || [])[0];
+      if (main && getPublishedPublications(c, { asOf: options.asOf }).includes(main)) return;
+      const s = c.schedule_id ? DB.schedules.find(x => idEq(x.id, c.schedule_id)) : null;
+      if (s?.deleted_at) return;
+      const date = main?.date || s?.schedule_date || c.created_at || '';
+      if (options.year && options.month && !date.startsWith(`${options.year}-${pad2(options.month)}`)) return;
+      const platform = main?.platform || s?.platforms?.[0] || s?.platform;
+      if (options.mainPlatform && options.mainPlatform !== '全部' && platform !== options.mainPlatform) return;
+      const key = c.schedule_id ? 'schedule:' + c.schedule_id : 'content:' + c.id;
+      if (seen.has(key)) return;
+      seen.add(key);
+      pendingBudget += contentPriceCny(c);
+    });
+    return { ...kpi, pendingBudget };
   }
 
   /* ------------------------- 7.5.1 品宣 ROI 矩阵（平台 × 日期） -------------------------
@@ -1559,7 +1604,7 @@
    *    kpi: { contentCount, totalExposure, brandSpend, cpm },  // 顶部 4 KPI
    *  }
    */
-  function getBrandRoiMatrix({ year, month, bd_id } = {}) {
+  function getBrandRoiMatrix({ year, month, bd_id, asOf } = {}) {
     if (!year || !month) { const d = new Date(); year = year || d.getFullYear(); month = month || d.getMonth()+1; }
     const daysInMonth = new Date(year, month, 0).getDate();
     const allDays = Array.from({ length: daysInMonth }, (_, i) => pad2(i + 1));
@@ -1568,7 +1613,7 @@
     // 同步部分计入11月（不能按主视频把整条合作归到10月，否则11-01会被当成10-01）
     const monthStr = `${year}-${pad2(month)}`;
     const inMonth = p => !!p && typeof p.date === 'string' && p.date.startsWith(monthStr);
-    const contents = listContents({ bd_id }).filter(c => (c.publications || []).some(inMonth));
+    const contents = listPublishedContents({ year, month, bd_id, asOf });
     // 平台来源：字典里全部 active 平台 + 数据中出现的额外平台（保证 6 大平台总是显示）
     const platformSet = new Set();
     listPlatforms().forEach(p => platformSet.add(p.name));
@@ -1593,20 +1638,15 @@
     });
 
     contents.forEach(c => {
-      // 跳过纯空占位记录：无论是否 auto_created，只要没有任何实际数据就跳过
-      const hasRealData = (c.publications || []).some(p =>
-        p.link || (p.views != null && p.views > 0) || (p.promo_views != null && p.promo_views > 0)
-          || (p.likes != null && p.likes > 0) || (p.comments != null && p.comments > 0)
-      );
-      if (!hasRealData) return;
       const r = resolveContent(c);
       const pubs = c.publications || [];
+      const published = getPublishedPublications(c, { year, month, asOf });
       if (!pubs.length) return;
       const mainPub = pubs[0];
       const mainDay = (mainPub.date || '').slice(8, 10);
       const mainPlatform = mainPub.platform;
       pubs.forEach((p, idx) => {
-        if (!inMonth(p) || !p.platform || !platforms[p.platform]) return;
+        if (!published.includes(p) || !platforms[p.platform]) return;
         const day = (p.date || '').slice(8, 10);
         if (!day || !platforms[p.platform].perDay[day]) return;
         platforms[p.platform].perDay[day].count += 1;
@@ -2214,7 +2254,7 @@
     createKol, updateKol, deleteKol, batchImportKols,
     // contents (传播执行)
     createContent, updateContent, deleteContent,
-    listContents, resolveContent, getCommunicationKPI, getSettlementPayStatus, normalizeSettlementPayments,
+    listContents, resolveContent, getCommunicationKPI, getPublishedPublications, listPublishedContents, getPublishedStats, getSettlementPayStatus, normalizeSettlementPayments,
     // 美元折算（海外组织）
     usesUsd, feeSymbol, fxRateOn, collabFx, contentPriceCny,
     autoPublishPastSchedules,
