@@ -98,16 +98,10 @@
     const t = document.getElementById('__rep-type__');
     if (t) t.addEventListener('change', e => { state.type = e.target.value; state.searchPage = 0; paintList(); });
     const q = document.getElementById('__rep-q__');
-    if (q) {
-      const onSearch = event => {
-        if (event.isComposing || q.value === state.q) return;
-        state.q = q.value;
-        state.searchPage = 0;
-        paintList();
-      };
-      q.addEventListener('input', onSearch);
-      q.addEventListener('compositionend', onSearch);
-    }
+    HistorySearch.bindInput(q, value => {
+      state.q = value;
+      state.searchPage = 0;
+    }, paintList);
   }
 
   function _prevMonth() {

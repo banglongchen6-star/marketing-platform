@@ -406,7 +406,7 @@
     <!-- Candidates -->
     <div class="page" id="page-candidates">
       <div class="filter-bar">
-        <input type="search" class="search-input" id="candidate-search" placeholder="搜索达人昵称" aria-label="搜索达人昵称" oninput="if(!event.isComposing)renderCandidates()" oncompositionend="renderCandidates()" />
+        <input type="search" class="search-input" id="candidate-search" placeholder="搜索达人昵称" aria-label="搜索达人昵称" />
         <select class="filter-select" id="candidate-coop-filter" onchange="renderCandidates()">
           <option value="">是否合作</option>
           <option>是</option><option>否</option><option>待定</option>
@@ -444,7 +444,7 @@
           <button class="btn btn-secondary btn-sm" onclick="shiftSampleMonth(1)">›</button>
           <div class="sample-search-box">
             <svg class="sample-search-icon ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="m16 16 4 4"></path></svg>
-            <input type="search" class="search-input" id="sample-search" placeholder="搜索达人、产品、收件信息…" aria-label="搜索达人、产品、商务BD、收件人、手机号或地址" title="支持达人、产品、商务BD、收件人、手机号和地址；多个关键词用空格分隔，例如：小境 杭州" enterkeyhint="search" oninput="if (!event.isComposing) renderSamples()" oncompositionend="renderSamples()" />
+            <input type="search" class="search-input" id="sample-search" placeholder="搜索达人、产品、收件信息…" aria-label="搜索达人、产品、商务BD、收件人、手机号或地址" title="支持达人、产品、商务BD、收件人、手机号和地址；多个关键词用空格分隔，例如：小境 杭州" enterkeyhint="search" />
             <button type="button" class="sample-search-clear" id="sample-search-clear" aria-label="清空搜索" title="清空搜索" onclick="clearSampleSearch()" hidden>×</button>
           </div>
           <select id="sample-status-filter-select" onchange="sampleStatusFilter=this.value;renderSamples()"
@@ -496,7 +496,7 @@
       <div style="background:var(--bg-panel);border-radius:var(--radius);padding:12px 16px;margin-bottom:16px;box-shadow:var(--shadow)">
         <!-- 待结算 筛选栏 -->
         <div class="filter-bar" id="st-filter-pending" style="margin-bottom:0">
-          <input type="search" class="search-input" id="st-pending-search" placeholder="搜索达人昵称…" aria-label="搜索达人昵称" oninput="if (!event.isComposing) renderSettlement()" oncompositionend="renderSettlement()" />
+          <input type="search" class="search-input" id="st-pending-search" placeholder="搜索达人昵称…" aria-label="搜索达人昵称" />
           <span style="color:var(--text-muted);font-size:.82rem;padding:0 2px">|</span>
           <span style="color:var(--text-secondary);font-size:.82rem;white-space:nowrap">发布日期</span>
           <input type="date" id="st-pending-date-start" class="search-input" style="width:132px;padding:6px 8px" onchange="renderSettlement()" />
@@ -519,7 +519,7 @@
           <input type="date" id="settlement-date-end" class="search-input" style="width:130px;padding:6px 8px" onchange="setSettlementDateRange()" />
           <button class="btn btn-secondary btn-sm" onclick="clearSettlementDateRange()" title="清除日期范围">✕</button>
           <span style="color:var(--text-muted);font-size:.82rem;padding:0 2px">|</span>
-          <input type="search" class="search-input" id="settlement-search" placeholder="搜索达人昵称…" aria-label="搜索达人昵称" oninput="if (!event.isComposing) renderSettlement()" oncompositionend="renderSettlement()" />
+          <input type="search" class="search-input" id="settlement-search" placeholder="搜索达人昵称…" aria-label="搜索达人昵称" />
         </div>
         <!-- 统计区 -->
         <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:flex;align-items:center;gap:12px;flex-wrap:wrap">
@@ -1101,7 +1101,7 @@
 <script src="js/fx-rates.js?v=1"></script>
 <script src="js/ui-shell.js?v=4"></script>
 <script src="js/mobile-ui.js?v=1"></script>
-<script src="js/history-search.js?v=1"></script>
+<script src="js/history-search.js?v=2"></script>
 <script>
 /* ==================== Data ==================== */
 // 缓存键在登录恢复后动态取值，避免新标签页自动登录时写入匿名缓存。
@@ -1422,11 +1422,12 @@ function openOpLogs() {
         <select id="op-log-user" class="filter-select" aria-label="人员" onchange="_olSet('user',this.value)"><option value="">全部人员</option></select>
         <select id="op-log-module" class="filter-select" aria-label="模块" onchange="_olSet('module',this.value)"><option value="">全部模块</option></select>
         <select class="filter-select" aria-label="操作类型" onchange="_olSet('action',this.value)">${options(actionOptions, _ol.action)}</select>
-        <input type="search" class="search-input" style="flex:1;min-width:130px" value="${escapeHtml(_ol.q)}"
-               oninput="if(!event.isComposing) _olQueue(this.value)" oncompositionend="_olQueue(this.value)" placeholder="搜达人或内容" aria-label="搜索操作日志">
+        <input id="op-log-query" type="search" class="search-input" style="flex:1;min-width:130px" value="${escapeHtml(_ol.q)}"
+               placeholder="搜达人或内容" aria-label="搜索操作日志">
       </div>
       <div id="op-log-body" style="flex:1;overflow:auto"><div style="padding:40px;text-align:center;color:var(--text-muted)">加载中…</div></div>
     </div>`;
+  HistorySearch.bindInput(document.getElementById('op-log-query'), null, _olQueue);
   _olLoad();
 }
 
@@ -1450,7 +1451,7 @@ function _olQueue(value) {
   document.getElementById('op-log-days').value = _olDays();
   clearTimeout(_olTimer);
   _olRequest?.abort();
-  _olTimer = setTimeout(_olLoad, 250);
+  _olTimer = setTimeout(_olLoad, 150);
 }
 
 function _olPage(index) {
@@ -2754,28 +2755,27 @@ function shiftSampleMonth(delta) {
 function clearSampleSearch() {
   const input = document.getElementById('sample-search');
   input.value = '';
-  renderSamples();
+  input.dispatchEvent(new Event('input', { bubbles: true }));
   input.focus({ preventScroll: true });
 }
 
 function goToSampleSearchPage(page) {
   sampleSearchPage = page;
-  const wrap = document.querySelector('#sample-list .table-wrap');
-  if (wrap) wrap.scrollTop = 0;
-  renderSamples();
+  renderSamples(true);
 }
 
-function renderSamples() {
-  // 记录滚动位置（重渲染后恢复，避免操作后跳回顶部）
-  const _sWinY = window.AppScroll.getTop();
-  let _sScTop = 0;
-  const _sPe = document.getElementById('page-samples');
-  if (_sPe) _sPe.querySelectorAll('div').forEach(el => { if (el.scrollTop > _sScTop) _sScTop = el.scrollTop; });
+function renderSamples(searchOnly = false) {
+  // 查询只更新结果；修改业务数据时按原表格记录并恢复滚动位置。
+  const container = document.getElementById('sample-list');
+  let _sWinY = searchOnly ? 0 : window.AppScroll.getTop();
+  let _sScTop = searchOnly ? 0 : container.querySelector('.table-wrap')?.scrollTop || 0;
   const monthStr = `${sampleMonthYear}-${String(sampleMonthMonth).padStart(2,'0')}`;
-  const lbl = document.getElementById('sample-month-label');
-  if (lbl) lbl.textContent = `${sampleMonthYear}年${sampleMonthMonth}月`;
-  const sfSel = document.getElementById('sample-status-filter-select');
-  if (sfSel) sfSel.value = sampleStatusFilter;
+  if (!searchOnly) {
+    const lbl = document.getElementById('sample-month-label');
+    if (lbl) lbl.textContent = `${sampleMonthYear}年${sampleMonthMonth}月`;
+    const sfSel = document.getElementById('sample-status-filter-select');
+    if (sfSel) sfSel.value = sampleStatusFilter;
+  }
   const search = document.getElementById('sample-search').value;
   const normalizeSearchField = value => String(value ?? '').normalize('NFKC').replace(/\s+/g, '').toLowerCase();
   const keywords = search.normalize('NFKC').toLowerCase().trim().split(/\s+/).filter(Boolean);
@@ -2817,36 +2817,38 @@ function renderSamples() {
   if (sampleQuickFilter === 'active')     list = list.filter(_isActiveSample);
   else if (sampleQuickFilter === 'sent')  list = list.filter(_isSentSample);
 
-  // 在外样品（全量，不限月份，排除长期留存）
-  const activeCount = DB.samples.filter(_isActiveSample).length;
-  // 本月寄出（当前查看月、按寄出日期+寄件信息算）
-  const sentThisMonth = DB.samples.filter(_isSentSample).length;
+  if (!searchOnly) {
+    // 在外样品（全量，不限月份，排除长期留存）
+    const activeCount = DB.samples.filter(_isActiveSample).length;
+    // 本月寄出（当前查看月、按寄出日期+寄件信息算）
+    const sentThisMonth = DB.samples.filter(_isSentSample).length;
 
-  // 可点击筛选卡片：选中时反色高亮
-  const chipBtn = (label, value, color, key) => {
-    const on = sampleQuickFilter === key;
-    return `<button onclick="toggleSampleQuickFilter('${key}')" title="点击筛选/取消"
-      style="display:flex;align-items:center;gap:10px;padding:8px 16px;border-radius:8px;cursor:pointer;background:${on?color:color+'0d'};border:1px solid ${on?color:color+'2e'}">
-      <span style="font-size:.72rem;font-weight:600;color:${on?'#fff':color};white-space:nowrap">${label}</span>
-      <span style="font-size:1.1rem;font-weight:700;color:${on?'#fff':color}">${value}</span>
-    </button>`;
-  };
+    // 可点击筛选卡片：选中时反色高亮
+    const chipBtn = (label, value, color, key) => {
+      const on = sampleQuickFilter === key;
+      return `<button onclick="toggleSampleQuickFilter('${key}')" title="点击筛选/取消"
+        style="display:flex;align-items:center;gap:10px;padding:8px 16px;border-radius:8px;cursor:pointer;background:${on?color:color+'0d'};border:1px solid ${on?color:color+'2e'}">
+        <span style="font-size:.72rem;font-weight:600;color:${on?'#fff':color};white-space:nowrap">${label}</span>
+        <span style="font-size:1.1rem;font-weight:700;color:${on?'#fff':color}">${value}</span>
+      </button>`;
+    };
 
-  document.getElementById('sample-totals').innerHTML=`
-    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;width:100%">
-      ${chipBtn('在外样品', activeCount + ' 件', '#1a56db', 'active')}
-      ${chipBtn('本月寄出', sentThisMonth + ' 件', '#0891b2', 'sent')}
-      <button onclick="openKeepingLedger()" style="margin-left:auto;border:1px solid var(--border);border-radius:6px;padding:6px 14px;background:var(--bg-primary);cursor:pointer;font-size:.82rem;color:var(--text-secondary)">📋 长期留存台账</button>
-      <button onclick="openSampleProductDict()" style="border:1px solid var(--border);border-radius:6px;padding:6px 14px;background:var(--bg-primary);cursor:pointer;font-size:.82rem;color:var(--text-secondary)">⚙ 管理品类</button>
-      <button class="btn btn-primary btn-sm" onclick="openSampleModal()">＋ 新增样品</button>
-    </div>
-  `;
+    document.getElementById('sample-totals').innerHTML=`
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;width:100%">
+        ${chipBtn('在外样品', activeCount + ' 件', '#1a56db', 'active')}
+        ${chipBtn('本月寄出', sentThisMonth + ' 件', '#0891b2', 'sent')}
+        <button onclick="openKeepingLedger()" style="margin-left:auto;border:1px solid var(--border);border-radius:6px;padding:6px 14px;background:var(--bg-primary);cursor:pointer;font-size:.82rem;color:var(--text-secondary)">📋 长期留存台账</button>
+        <button onclick="openSampleProductDict()" style="border:1px solid var(--border);border-radius:6px;padding:6px 14px;background:var(--bg-primary);cursor:pointer;font-size:.82rem;color:var(--text-secondary)">⚙ 管理品类</button>
+        <button class="btn btn-primary btn-sm" onclick="openSampleModal()">＋ 新增样品</button>
+      </div>
+    `;
+  }
 
   const searchKey = searching ? JSON.stringify([keywords, sampleStatusFilter, sampleQuickFilter, sampleQuickFilter === 'sent' && monthStr]) : '';
   if (searchKey !== sampleSearchKey) {
     sampleSearchKey = searchKey;
     sampleSearchPage = 0;
-    _sScTop = 0;
+    _sWinY = _sScTop = 0;
   }
   const searchResults = document.getElementById('sample-search-results');
   searchResults.innerHTML = '';
@@ -2857,7 +2859,7 @@ function renderSamples() {
       sampleQuickFilter === 'sent' ? `${monthStr} 本月寄出` : '全部月份');
     list = page.items;
   }
-  const container=document.getElementById('sample-list');
+  if (searchOnly) window.AppScroll.restore(0);
   if(!list.length) { container.innerHTML=`<div class="empty-state"><div class="empty-icon">📦</div><p>${keywords.length || sampleStatusFilter || sampleQuickFilter ? '没有匹配的样品，请调整搜索或筛选条件' : '暂无样品数据'}</p></div>`; return; }
 
   container.innerHTML=`
@@ -2949,10 +2951,11 @@ function renderSamples() {
     </div>
   `;
   // 表格容器高度由 ui-shell.js 的 .ui-fit-bottom 撑到屏幕底部
-  requestAnimationFrame(() => {
+  if (_sWinY || _sScTop) requestAnimationFrame(() => {
     // 恢复滚动位置
     if (_sWinY) window.AppScroll.restore(_sWinY);
-    if (_sScTop && _sPe) { for (const el of _sPe.querySelectorAll('div')) { if (el.scrollHeight > el.clientHeight + 5) { el.scrollTop = _sScTop; break; } } }
+    const wrap = container.querySelector('.table-wrap');
+    if (_sScTop && wrap) wrap.scrollTop = _sScTop;
   });
 }
 
@@ -5365,6 +5368,12 @@ function initApp() {
   } catch(e) {}
 }
 
+// 静态搜索框的输入法监听；工具栏保持原节点，避免搜索期间失去焦点。
+HistorySearch.bindInput(document.getElementById('sample-search'), null, () => renderSamples(true));
+HistorySearch.bindInput(document.getElementById('candidate-search'), null, () => renderCandidates());
+HistorySearch.bindInput(document.getElementById('st-pending-search'), null, () => renderSettlement());
+HistorySearch.bindInput(document.getElementById('settlement-search'), null, () => renderSettlement());
+
 // （tryRestoreSession 已移到末尾外部 schedule script 加载完之后调用）
 </script>
 
@@ -5378,12 +5387,12 @@ function initApp() {
 <script src="js/schedule/review-log.js?v=6"></script>
 <script src="js/schedule/dict.js?v=58"></script>
 <script src="js/schedule/recycle-bin.js?v=53"></script>
-<script src="js/schedule/kols-page.js?v=70"></script>
+<script src="js/schedule/kols-page.js?v=71"></script>
 <script src="js/schedule/kols-excel.js?v=53"></script>
-<script src="js/schedule/communication.js?v=130"></script>
-<script src="js/schedule/materials.js?v=8"></script>
+<script src="js/schedule/communication.js?v=131"></script>
+<script src="js/schedule/materials.js?v=9"></script>
 <script src="js/schedule/communication-excel.js?v=57"></script>
-<script src="js/schedule/replacements-page.js?v=53"></script>
+<script src="js/schedule/replacements-page.js?v=54"></script>
 <script src="js/schedule/excel.js?v=53"></script>
 <script src="js/schedule/import.js?v=53"></script>
 <script src="js/schedule/export.js?v=52"></script>

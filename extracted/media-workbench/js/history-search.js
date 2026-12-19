@@ -26,5 +26,39 @@
     </div>`;
   }
 
-  window.HistorySearch = { page, pageInfo, pageSize, controls };
+  // 保持输入框及中文输入法状态；同一帧只重绘一次，已出现的汉字不必等待上屏。
+  function bindInput(input, update, paint) {
+    if (!input) return;
+    let accepted = input.value;
+    let painted = accepted;
+    let frame = 0;
+
+    function change(event) {
+      if (event.isComposing && !/\p{Script=Han}/u.test(event.data || '') &&
+          !/\p{Script=Han}$/u.test(input.value)) return;
+      const value = input.value;
+      const changed = value !== accepted;
+      if (!changed && painted === value && !frame) return;
+      if (changed) {
+        accepted = value;
+        update?.(value);
+      }
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+      const redraw = () => {
+        frame = 0;
+        if (!input.isConnected || input.value !== value) return;
+        paint(value);
+        painted = value;
+      };
+      if (!value.trim()) redraw();
+      else frame = requestAnimationFrame(redraw);
+    }
+
+    input.addEventListener('input', change);
+    input.addEventListener('compositionend', change);
+    input.addEventListener('search', change);
+  }
+
+  window.HistorySearch = { page, pageInfo, pageSize, controls, bindInput };
 })();

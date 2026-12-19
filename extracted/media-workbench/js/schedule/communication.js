@@ -370,24 +370,12 @@
 
   function bindSearch(id, queryKey, paint) {
     const input = document.getElementById(id);
-    if (!input) return;
-    let timer;
-    const change = () => {
-      if (state[queryKey] === input.value) return;
-      clearTimeout(timer);
-      state[queryKey] = input.value;
+    HistorySearch.bindInput(input, value => {
+      state[queryKey] = value;
       resetSearchPage();
       state.visibleIds.clear();
       updateSelectionControls();
-      const apply = () => {
-        if (!input.isConnected) return;
-        paint();
-      };
-      if (!input.value.trim()) apply();
-      else timer = setTimeout(apply, 180);
-    };
-    input.addEventListener('input', event => { if (!event.isComposing) change(); });
-    input.addEventListener('compositionend', change);
+    }, paint);
   }
 
   function bindToolbar() {

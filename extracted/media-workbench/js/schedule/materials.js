@@ -228,14 +228,10 @@
       </div>
     `;
     const search = document.getElementById('materials-query');
-    const onSearch = event => {
-      if (event.isComposing || state.q === search.value) return;
-      state.q = search.value;
+    HistorySearch.bindInput(search, value => {
+      state.q = value;
       state.searchPage = 0;
-      paintList();
-    };
-    search.addEventListener('input', onSearch);
-    search.addEventListener('compositionend', onSearch);
+    }, paintList);
     paintList();
   }
 

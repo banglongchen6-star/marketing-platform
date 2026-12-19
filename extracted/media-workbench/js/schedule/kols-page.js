@@ -133,16 +133,10 @@
 
   function bindToolbar() {
     const s = document.getElementById('__kols-search__');
-    if (s) {
-      const onSearch = event => {
-        if (event.isComposing || s.value === state.q) return;
-        state.q = s.value;
-        state.searchPage = 0;
-        paintList(false);
-      };
-      s.addEventListener('input', onSearch);
-      s.addEventListener('compositionend', onSearch);
-    }
+    HistorySearch.bindInput(s, value => {
+      state.q = value;
+      state.searchPage = 0;
+    }, () => paintList(false));
     const p = document.getElementById('__kols-platform__');
     if (p) p.addEventListener('change', e => { state.platform = e.target.value; state.searchPage = 0; paintList(false); });
     const bd = document.getElementById('__kols-bd__');
