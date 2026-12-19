@@ -13,6 +13,7 @@
     year: 0, month: 0,
     type: '',
     q: '',
+    searchPage: 0,
     editor: {
       open: false, mode: 'create', id: null,
       form: defaultForm(),
@@ -47,9 +48,10 @@
     const kpi = SD.getReplacementKPI({ year: state.year, month: state.month });
     page.innerHTML = `
       ${renderToolbar(kpi)}
-      ${renderList()}
+      <div id="replacement-list"></div>
     `;
     bindToolbar();
+    paintList();
   }
 
   function renderToolbar(kpi) {
@@ -63,7 +65,7 @@
           <option value="销售明细" ${state.type==='销售明细'?'selected':''}>销售明细</option>
           <option value="物料明细" ${state.type==='物料明细'?'selected':''}>物料明细</option>
         </select>
-        <input id="__rep-q__" class="search-input"
+        <input id="__rep-q__" type="search" class="search-input" aria-label="搜索客户、产品或备注"
                style="width:200px"
                placeholder="🔍 客户 / 产品 / 备注" value="${escapeAttr(state.q)}">
         <!-- KPI -->
@@ -94,14 +96,17 @@
 
   function bindToolbar() {
     const t = document.getElementById('__rep-type__');
-    if (t) t.addEventListener('change', e => { state.type = e.target.value; render(); });
+    if (t) t.addEventListener('change', e => { state.type = e.target.value; state.searchPage = 0; paintList(); });
     const q = document.getElementById('__rep-q__');
     if (q) {
-      let timer;
-      q.addEventListener('input', e => {
-        clearTimeout(timer);
-        timer = setTimeout(() => { state.q = e.target.value; render(); }, 200);
-      });
+      const onSearch = event => {
+        if (event.isComposing || q.value === state.q) return;
+        state.q = q.value;
+        state.searchPage = 0;
+        paintList();
+      };
+      q.addEventListener('input', onSearch);
+      q.addEventListener('compositionend', onSearch);
     }
   }
 
@@ -114,16 +119,30 @@
     render();
   }
 
-  function renderList() {
+  function paintList() {
+    const q = state.q.trim();
     const list = SD.listReplacements({
-      year: state.year, month: state.month,
-      type: state.type || undefined, q: state.q || undefined,
+      ...(!q && { year: state.year, month: state.month }),
+      type: state.type || undefined, q: q || undefined,
     });
+    const results = q ? HistorySearch.page(list, state.searchPage) : null;
+    if (results) state.searchPage = results.index;
+    document.getElementById('replacement-list').innerHTML =
+      (results ? HistorySearch.controls(results, 'ReplacementsPage._searchPage') : '') +
+      renderList(results ? results.items : list, Boolean(q));
+  }
+
+  function isFrozen(date) {
+    const [year, month] = String(date || '').split('-');
+    return Boolean(year && month && SD.isMonthFrozen(Number(year), Number(month)));
+  }
+
+  function renderList(list, searching) {
     if (!list.length) {
       return `<div style="background:var(--bg-panel);border-radius:var(--radius);padding:60px 16px;text-align:center;color:var(--text-muted);box-shadow:var(--shadow)">
         <div style="font-size:2rem;margin-bottom:8px">💱</div>
-        <div>本月暂无置换成本记录</div>
-        <div style="font-size:.78rem;color:var(--text-muted);margin-top:6px">点击「+ 新增置换」录入达人赠送客户的产品/物料成本</div>
+        <div>${searching ? '没有匹配的置换记录' : '本月暂无置换成本记录'}</div>
+        ${searching ? '' : '<div style="font-size:.78rem;color:var(--text-muted);margin-top:6px">点击「+ 新增置换」录入达人赠送客户的产品/物料成本</div>'}
       </div>`;
     }
     return `
@@ -143,8 +162,9 @@
             </tr>
           </thead>
           <tbody>
-            ${list.map(r => `
-              <tr style="cursor:pointer" onclick="ReplacementsPage.openEditor('${r.id}')">
+            ${list.map(r => {
+              const frozen = isFrozen(r.date);
+              return `<tr ${frozen ? '' : `style="cursor:pointer" onclick="ReplacementsPage.openEditor('${r.id}')"`}>
                 <td>${escapeHtml(r.date)}</td>
                 <td><span class="sched-card-chip ${r.type==='销售明细'?'platform':'direction'}">${escapeHtml(r.type)}</span></td>
                 <td><strong>${escapeHtml(r.customer || '-')}</strong></td>
@@ -152,18 +172,18 @@
                 <td style="text-align:right">${r.qty || '-'}</td>
                 <td style="text-align:right">¥${Number(r.unit_cost||0).toLocaleString()}</td>
                 <td style="text-align:right;font-weight:600;color:var(--primary)">¥${Number(r.total_cost||0).toLocaleString()}</td>
-                <td><span style="font-size:.78rem;color:var(--text-secondary)">${escapeHtml((r.note||'').slice(0, 40))}</span></td>
-                <td><button class="sched-budget-del" title="删除" onclick="event.stopPropagation();ReplacementsPage._delete('${r.id}')">🗑</button></td>
-              </tr>
-            `).join('')}
+                <td><span style="font-size:.78rem;color:var(--text-secondary)">${escapeHtml(r.note || '')}</span></td>
+                <td>${frozen ? '<span title="记录所属月份已冻结">🔒</span>' : `<button class="sched-budget-del" title="删除" onclick="event.stopPropagation();ReplacementsPage._delete('${r.id}')">🗑</button>`}</td>
+              </tr>`;
+            }).join('')}
           </tbody>
-          <tfoot>
+          ${searching ? '' : `<tfoot>
             <tr class="sched-budget-total-row">
               <td colspan="6">合计 ${list.length} 条</td>
               <td style="text-align:right">¥${list.reduce((s,r)=>s+(Number(r.total_cost)||0),0).toLocaleString()}</td>
               <td></td><td></td>
             </tr>
-          </tfoot>
+          </tfoot>`}
         </table>
       </div>
     `;
@@ -174,7 +194,7 @@
     ensureEditorNode();
     if (id) {
       const r = window.DB.replacements.find(x => x.id === id);
-      if (!r) return;
+      if (!r || isFrozen(r.date)) return;
       state.editor.mode = 'edit';
       state.editor.id = id;
       state.editor.form = {
@@ -313,6 +333,8 @@
       return;
     }
     try {
+      const original = state.editor.mode === 'edit' && window.DB.replacements.find(r => r.id === state.editor.id);
+      if (isFrozen(f.date) || isFrozen(original?.date)) throw new Error('该月已冻结，请先解冻再修改置换记录');
       if (state.editor.mode === 'edit') {
         SD.updateReplacement(state.editor.id, f);
         window.toast && window.toast('已更新', 'success');
@@ -330,6 +352,8 @@
   function _delete(id) {
     window.appConfirm('删除这条置换记录？不可恢复。', () => {
       try {
+        const record = window.DB.replacements.find(r => r.id === id);
+        if (isFrozen(record?.date)) throw new Error('该月已冻结，请先解冻再删除置换记录');
         SD.deleteReplacement(id);
         window.toast && window.toast('已删除', 'info');
         closeEditor();
@@ -350,6 +374,7 @@
   window.ReplacementsPage = {
     render, openEditor,
     _prevMonth, _nextMonth, _save, _delete, _closeEditor: closeEditor,
+    _searchPage(index) { state.searchPage = index; paintList(); },
   };
   console.log('[ReplacementsPage] 已就绪');
 })();

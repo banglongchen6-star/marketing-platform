@@ -14,7 +14,7 @@
   <meta name="apple-mobile-web-app-title" content="离火品宣" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <link rel="stylesheet" href="css/schedule.css?v=22" />
+  <link rel="stylesheet" href="css/schedule.css?v=23" />
   <style>
     :root {
       --bg-base:     #f4f6f9;
@@ -406,7 +406,7 @@
     <!-- Candidates -->
     <div class="page" id="page-candidates">
       <div class="filter-bar">
-        <input class="search-input" id="candidate-search" placeholder="🔍 搜索达人昵称..." oninput="renderCandidates()" />
+        <input type="search" class="search-input" id="candidate-search" placeholder="搜索达人昵称" aria-label="搜索达人昵称" oninput="if(!event.isComposing)renderCandidates()" oncompositionend="renderCandidates()" />
         <select class="filter-select" id="candidate-coop-filter" onchange="renderCandidates()">
           <option value="">是否合作</option>
           <option>是</option><option>否</option><option>待定</option>
@@ -418,6 +418,7 @@
         </select>
         <button class="btn btn-primary" onclick="openCandidateModal()">＋ 新增候选</button>
       </div>
+      <div id="candidate-search-results"></div>
       <div class="card">
         <div class="table-wrap">
           <table>
@@ -443,7 +444,7 @@
           <button class="btn btn-secondary btn-sm" onclick="shiftSampleMonth(1)">›</button>
           <div class="sample-search-box">
             <svg class="sample-search-icon ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="m16 16 4 4"></path></svg>
-            <input type="search" class="search-input" id="sample-search" placeholder="搜索达人、产品、收件信息…" aria-label="搜索达人、产品、商务BD、收件人、手机号或地址" title="支持达人、产品、商务BD、收件人、手机号和地址；多个关键词用空格分隔，例如：小境 杭州" enterkeyhint="search" oninput="renderSamples()" />
+            <input type="search" class="search-input" id="sample-search" placeholder="搜索达人、产品、收件信息…" aria-label="搜索达人、产品、商务BD、收件人、手机号或地址" title="支持达人、产品、商务BD、收件人、手机号和地址；多个关键词用空格分隔，例如：小境 杭州" enterkeyhint="search" oninput="if (!event.isComposing) renderSamples()" oncompositionend="renderSamples()" />
             <button type="button" class="sample-search-clear" id="sample-search-clear" aria-label="清空搜索" title="清空搜索" onclick="clearSampleSearch()" hidden>×</button>
           </div>
           <select id="sample-status-filter-select" onchange="sampleStatusFilter=this.value;renderSamples()"
@@ -458,6 +459,7 @@
         </div>
         <div id="sample-totals" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px"></div>
       </div>
+      <div id="sample-search-results"></div>
       <div id="sample-list"></div>
     </div>
 
@@ -494,7 +496,7 @@
       <div style="background:var(--bg-panel);border-radius:var(--radius);padding:12px 16px;margin-bottom:16px;box-shadow:var(--shadow)">
         <!-- 待结算 筛选栏 -->
         <div class="filter-bar" id="st-filter-pending" style="margin-bottom:0">
-          <input class="search-input" id="st-pending-search" placeholder="🔍 搜索达人昵称..." oninput="renderSettlement()" />
+          <input type="search" class="search-input" id="st-pending-search" placeholder="搜索达人昵称…" aria-label="搜索达人昵称" oninput="if (!event.isComposing) renderSettlement()" oncompositionend="renderSettlement()" />
           <span style="color:var(--text-muted);font-size:.82rem;padding:0 2px">|</span>
           <span style="color:var(--text-secondary);font-size:.82rem;white-space:nowrap">发布日期</span>
           <input type="date" id="st-pending-date-start" class="search-input" style="width:132px;padding:6px 8px" onchange="renderSettlement()" />
@@ -517,7 +519,7 @@
           <input type="date" id="settlement-date-end" class="search-input" style="width:130px;padding:6px 8px" onchange="setSettlementDateRange()" />
           <button class="btn btn-secondary btn-sm" onclick="clearSettlementDateRange()" title="清除日期范围">✕</button>
           <span style="color:var(--text-muted);font-size:.82rem;padding:0 2px">|</span>
-          <input class="search-input" id="settlement-search" placeholder="🔍 搜索达人昵称..." oninput="renderSettlement()" />
+          <input type="search" class="search-input" id="settlement-search" placeholder="搜索达人昵称…" aria-label="搜索达人昵称" oninput="if (!event.isComposing) renderSettlement()" oncompositionend="renderSettlement()" />
         </div>
         <!-- 统计区 -->
         <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:flex;align-items:center;gap:12px;flex-wrap:wrap">
@@ -527,6 +529,7 @@
       </div>
 
       <!-- 列表 -->
+      <div id="settlement-search-results"></div>
       <div id="settlement-list"></div>
     </div>
 
@@ -1098,6 +1101,7 @@
 <script src="js/fx-rates.js?v=1"></script>
 <script src="js/ui-shell.js?v=4"></script>
 <script src="js/mobile-ui.js?v=1"></script>
+<script src="js/history-search.js?v=1"></script>
 <script>
 /* ==================== Data ==================== */
 // 缓存键在登录恢复后动态取值，避免新标签页自动登录时写入匿名缓存。
@@ -1388,79 +1392,121 @@ async function doLogin() {
 }
 
 /* ========== 操作日志 ========== */
-const _ol = { user: '', module: '', action: '', days: '7', q: '' };
-async function openOpLogs() {
+const _ol = { user: '', module: '', action: '', days: '7', daysExplicit: false, q: '', page: 0 };
+let _olTimer, _olRequest;
+
+function _olDays() {
+  return _ol.q.trim() && !_ol.daysExplicit ? '' : _ol.days;
+}
+
+function openOpLogs() {
   let modal = document.getElementById('op-log-modal');
   if (!modal) {
     modal = document.createElement('div');
     modal.id = 'op-log-modal';
     modal.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center';
-    modal.addEventListener('click', e => { if (e.target === modal) modal.remove(); });
+    modal.addEventListener('click', e => { if (e.target === modal) _olClose(); });
     document.body.appendChild(modal);
   }
+  const dayOptions = [['', '全部时间'], ['1', '近1天'], ['3', '近3天'], ['7', '近7天'], ['30', '近30天']];
+  const actionOptions = [['', '全部动作'], ['create', '➕ 新增'], ['update', '✏️ 修改'], ['delete', '🗑 删除']];
+  const options = (pairs, selected) => pairs.map(([value, label]) =>
+    `<option value="${value}" ${value === selected ? 'selected' : ''}>${label}</option>`).join('');
   modal.innerHTML = `<div style="background:var(--bg-panel);border-radius:10px;width:min(980px,94vw);height:min(720px,88vh);display:flex;flex-direction:column;box-shadow:0 8px 32px rgba(0,0,0,.2)">
       <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--border)">
         <span style="font-weight:600;font-size:.95rem">📜 操作日志</span>
-        <button onclick="document.getElementById('op-log-modal').remove()" style="border:none;background:none;cursor:pointer;font-size:1.2rem;color:var(--text-muted)">×</button>
+        <button onclick="_olClose()" aria-label="关闭操作日志" style="border:none;background:none;cursor:pointer;font-size:1.2rem;color:var(--text-muted)">×</button>
       </div>
-      <div id="op-log-body" style="flex:1;overflow:auto;padding:0"><div style="padding:40px;text-align:center;color:var(--text-muted)">加载中…</div></div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 18px;border-bottom:1px solid var(--border)">
+        <select id="op-log-days" class="filter-select" aria-label="日志时间范围" onchange="_olSet('days',this.value)">${options(dayOptions, _olDays())}</select>
+        <select id="op-log-user" class="filter-select" aria-label="人员" onchange="_olSet('user',this.value)"><option value="">全部人员</option></select>
+        <select id="op-log-module" class="filter-select" aria-label="模块" onchange="_olSet('module',this.value)"><option value="">全部模块</option></select>
+        <select class="filter-select" aria-label="操作类型" onchange="_olSet('action',this.value)">${options(actionOptions, _ol.action)}</select>
+        <input type="search" class="search-input" style="flex:1;min-width:130px" value="${escapeHtml(_ol.q)}"
+               oninput="if(!event.isComposing) _olQueue(this.value)" oncompositionend="_olQueue(this.value)" placeholder="搜达人或内容" aria-label="搜索操作日志">
+      </div>
+      <div id="op-log-body" style="flex:1;overflow:auto"><div style="padding:40px;text-align:center;color:var(--text-muted)">加载中…</div></div>
     </div>`;
   _olLoad();
 }
-function _olSet(k, v) { _ol[k] = v; _olLoad(); }
+
+function _olClose() {
+  clearTimeout(_olTimer);
+  _olRequest?.abort();
+  document.getElementById('op-log-modal')?.remove();
+}
+
+function _olSet(key, value) {
+  clearTimeout(_olTimer);
+  _ol[key] = value;
+  if (key === 'days') _ol.daysExplicit = true;
+  _ol.page = 0;
+  _olLoad();
+}
+
+function _olQueue(value) {
+  _ol.q = value;
+  _ol.page = 0;
+  document.getElementById('op-log-days').value = _olDays();
+  clearTimeout(_olTimer);
+  _olRequest?.abort();
+  _olTimer = setTimeout(_olLoad, 250);
+}
+
+function _olPage(index) {
+  clearTimeout(_olTimer);
+  _ol.page = index;
+  _olLoad();
+}
+
 async function _olLoad() {
   const host = document.getElementById('op-log-body');
   if (!host) return;
+  _olRequest?.abort();
+  const request = new AbortController();
+  _olRequest = request;
+  const days = _olDays();
+  const q = _ol.q.trim();
   try {
-    const qs = new URLSearchParams();
-    ['user', 'module', 'action', 'days', 'q'].forEach(k => { if (_ol[k]) qs.set(k, _ol[k]); });
-    qs.set('limit', '300');
-    const r = await fetch('/api/logs?' + qs.toString(), { headers: { 'x-auth-token': sessionStorage.getItem(AUTH_TOKEN_KEY) || '' } });
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    const d = await r.json();
-    const ACT = { create: ['➕ 新增', 'var(--success)'], update: ['✏️ 修改', 'var(--info)'], delete: ['🗑 删除', 'var(--danger)'] };
-    const sel = (k, label, opts) => `<select onchange="_olSet('${k}',this.value)" style="height:30px;border:1px solid var(--border);border-radius:6px;padding:0 8px;font-size:.8rem;background:var(--bg-panel);color:var(--text-primary);cursor:pointer">
-        <option value="">${label}</option>${opts.map(o => `<option value="${escapeHtml(o)}" ${_ol[k] === o ? 'selected' : ''}>${escapeHtml(o)}</option>`).join('')}</select>`;
-    const rows = (d.logs || []).map(l => {
-      const a = ACT[l.action] || ['—', 'var(--text-muted)'];
-      const t = new Date(l.at);
-      const ts = `${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')} ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
+    const params = new URLSearchParams({ limit: HistorySearch.pageSize, page: _ol.page });
+    Object.entries({ user: _ol.user, module: _ol.module, action: _ol.action, days, q })
+      .forEach(([key, value]) => { if (value) params.set(key, value); });
+    const response = await fetch('/api/logs?' + params.toString(), { signal: request.signal });
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const result = await response.json();
+    if (request.signal.aborted || !host.isConnected) return;
+    _ol.page = result.page;
+    for (const [key, label, values] of [['user', '全部人员', result.users], ['module', '全部模块', result.modules]]) {
+      const select = document.getElementById('op-log-' + key);
+      select.replaceChildren(new Option(label, ''), ...(values || []).map(value => new Option(value, value)));
+      select.value = _ol[key];
+    }
+    const labels = { create: ['➕ 新增', 'var(--success)'], update: ['✏️ 修改', 'var(--info)'], delete: ['🗑 删除', 'var(--danger)'] };
+    const rows = result.logs.map(log => {
+      const [label, color] = labels[log.action] || ['—', 'var(--text-muted)'];
+      const time = new Date(log.at);
+      const pad = n => String(n).padStart(2, '0');
+      const timestamp = `${time.getFullYear()}-${pad(time.getMonth() + 1)}-${pad(time.getDate())} ${pad(time.getHours())}:${pad(time.getMinutes())}`;
       return `<tr>
-        <td style="white-space:nowrap;color:var(--text-secondary)">${ts}</td>
-        <td style="white-space:nowrap;font-weight:500">${escapeHtml(l.user || '?')}${l.role ? `<span style="color:var(--text-muted);font-weight:400"> · ${escapeHtml(l.role)}</span>` : ''}</td>
-        <td style="white-space:nowrap"><span style="font-size:.72rem;padding:2px 8px;border-radius:5px;background:var(--bg-hover);color:var(--text-secondary)">${escapeHtml(l.module || '')}</span></td>
-        <td style="white-space:nowrap;color:${a[1]};font-weight:600">${a[0]}</td>
-        <td>${escapeHtml(l.target || '')}</td>
-        <td style="color:var(--text-secondary);font-size:.76rem">${(l.changes || []).map(escapeHtml).join('<br>') || '—'}</td>
+        <td style="white-space:nowrap;color:var(--text-secondary)">${timestamp}</td>
+        <td style="white-space:nowrap;font-weight:500">${escapeHtml(log.user || '?')}${log.role ? `<span style="color:var(--text-muted);font-weight:400"> · ${escapeHtml(log.role)}</span>` : ''}</td>
+        <td style="white-space:nowrap"><span style="font-size:.72rem;padding:2px 8px;border-radius:5px;background:var(--bg-hover);color:var(--text-secondary)">${escapeHtml(log.module || '')}</span></td>
+        <td style="white-space:nowrap;color:${color};font-weight:600">${label}</td>
+        <td>${escapeHtml(log.target || '')}</td>
+        <td style="color:var(--text-secondary);font-size:.76rem">${(log.changes || []).map(escapeHtml).join('<br>') || '—'}</td>
       </tr>`;
     }).join('');
     host.innerHTML = `
-      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 18px;border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--bg-panel);z-index:1">
-        <select onchange="_olSet('days',this.value)" style="height:30px;border:1px solid var(--border);border-radius:6px;padding:0 8px;font-size:.8rem;background:var(--bg-panel);color:var(--text-primary);cursor:pointer">
-          <option value="" ${_ol.days === '' ? 'selected' : ''}>全部时间</option>
-          <option value="1" ${_ol.days === '1' ? 'selected' : ''}>近1天</option>
-          <option value="3" ${_ol.days === '3' ? 'selected' : ''}>近3天</option>
-          <option value="7" ${_ol.days === '7' ? 'selected' : ''}>近7天</option>
-          <option value="30" ${_ol.days === '30' ? 'selected' : ''}>近30天</option>
-        </select>
-        ${sel('user', '全部人员', d.users || [])}
-        ${sel('module', '全部模块', d.modules || [])}
-        <select onchange="_olSet('action',this.value)" style="height:30px;border:1px solid var(--border);border-radius:6px;padding:0 8px;font-size:.8rem;background:var(--bg-panel);color:var(--text-primary);cursor:pointer">
-          <option value="">全部动作</option>
-          <option value="create" ${_ol.action === 'create' ? 'selected' : ''}>➕ 新增</option>
-          <option value="update" ${_ol.action === 'update' ? 'selected' : ''}>✏️ 修改</option>
-          <option value="delete" ${_ol.action === 'delete' ? 'selected' : ''}>🗑 删除</option>
-        </select>
-        <input value="${escapeHtml(_ol.q)}" oninput="clearTimeout(window._olT);window._olT=setTimeout(()=>_olSet('q',this.value),300)" placeholder="🔍 搜达人/内容"
-               style="height:30px;border:1px solid var(--border);border-radius:6px;padding:0 10px;font-size:.8rem;background:var(--bg-base);color:var(--text-primary);flex:1;min-width:130px">
-        <span style="font-size:.74rem;color:var(--text-muted);white-space:nowrap">共 ${d.total} 条</span>
-      </div>
-      ${(d.logs || []).length ? `<table class="comm-table" style="font-size:.8rem"><thead><tr>
-          <th>时间</th><th>操作人</th><th>模块</th><th>动作</th><th>对象</th><th>改了什么</th>
-        </tr></thead><tbody>${rows}</tbody></table>`
-        : '<div style="padding:48px;text-align:center;color:var(--text-muted);line-height:1.8">暂无操作记录<br><span style="font-size:.78rem">日志从本次功能上线后开始记录，之前的操作查不到</span></div>'}`;
-  } catch (e) {
-    host.innerHTML = `<div style="padding:40px;text-align:center;color:var(--danger)">日志加载失败：${escapeHtml(e.message)}</div>`;
+      ${HistorySearch.controls(HistorySearch.pageInfo(result.total, result.page), '_olPage', days ? `近 ${days} 天` : '全部时间')}
+      ${rows ? `<table class="comm-table" style="font-size:.8rem"><thead><tr>
+        <th>时间</th><th>操作人</th><th>模块</th><th>动作</th><th>对象</th><th>改了什么</th>
+      </tr></thead><tbody>${rows}</tbody></table>`
+      : `<div style="padding:48px;text-align:center;color:var(--text-muted)">${q ? '没有匹配的操作记录' : '暂无操作记录'}</div>`}`;
+    host.scrollTop = 0;
+  } catch (error) {
+    if (!request.signal.aborted && host.isConnected) {
+      host.innerHTML = `<div style="padding:40px;text-align:center;color:var(--danger)">日志加载失败：${escapeHtml(error.message)}</div>`;
+    }
   }
 }
 
@@ -2550,6 +2596,7 @@ window._schedImpactWarning = _schedImpactWarning;
 /* ==================== Samples ==================== */
 let sampleMonthYear = new Date().getFullYear(), sampleMonthMonth = new Date().getMonth() + 1;
 let sampleStatusFilter = '';
+let sampleSearchKey = '', sampleSearchPage = 0;
 let sampleQuickFilter = ''; // '' | 'active'(在外样品) | 'sent'(本月寄出) —— 点顶部卡片筛选
 function toggleSampleQuickFilter(key) {
   sampleQuickFilter = (sampleQuickFilter === key) ? '' : key;
@@ -2711,6 +2758,13 @@ function clearSampleSearch() {
   input.focus({ preventScroll: true });
 }
 
+function goToSampleSearchPage(page) {
+  sampleSearchPage = page;
+  const wrap = document.querySelector('#sample-list .table-wrap');
+  if (wrap) wrap.scrollTop = 0;
+  renderSamples();
+}
+
 function renderSamples() {
   // 记录滚动位置（重渲染后恢复，避免操作后跳回顶部）
   const _sWinY = window.AppScroll.getTop();
@@ -2726,8 +2780,7 @@ function renderSamples() {
   const normalizeSearchField = value => String(value ?? '').normalize('NFKC').replace(/\s+/g, '').toLowerCase();
   const keywords = search.normalize('NFKC').toLowerCase().trim().split(/\s+/).filter(Boolean);
   document.getElementById('sample-search-clear').hidden = search.length === 0;
-  // 本月全部样品（仅按月，不含搜索/状态筛选）—— 顶部统计基于它，避免被筛选带偏
-  const monthList = DB.samples.filter(c => (c.date||'').startsWith(monthStr));
+  const searching = keywords.length > 0;
   // 完结状态：已归还/已赠送/已流转/长期留存 —— 不再往后带（长期留存另进「长期留存台账」）
   const _LIST_DONE = ['transferred','returned','gifted','keeping'];
   const _isListDone = s => _LIST_DONE.includes(s.status);
@@ -2746,9 +2799,9 @@ function renderSamples() {
   let list = DB.samples.filter(c => {
     const cm = (c.date || '').slice(0, 7);
     const inView = _isListDone(c) ? (cm === monthStr) : (!cm || cm <= monthStr);
-    if (!inView) return false;
+    if (!searching && !inView) return false;
     if (sampleStatusFilter && c.status !== sampleStatusFilter) return false;
-    if (keywords.length) {
+    if (searching) {
       // 单词可匹配任一字段；多个词必须在同一条记录中全部找到。
       const products = Array.isArray(c.product) ? c.product : [c.product];
       const bd = bdMap[c.contact];
@@ -2789,6 +2842,21 @@ function renderSamples() {
     </div>
   `;
 
+  const searchKey = searching ? JSON.stringify([keywords, sampleStatusFilter, sampleQuickFilter, sampleQuickFilter === 'sent' && monthStr]) : '';
+  if (searchKey !== sampleSearchKey) {
+    sampleSearchKey = searchKey;
+    sampleSearchPage = 0;
+    _sScTop = 0;
+  }
+  const searchResults = document.getElementById('sample-search-results');
+  searchResults.innerHTML = '';
+  if (searching) {
+    const page = HistorySearch.page(list, sampleSearchPage);
+    sampleSearchPage = page.index;
+    searchResults.innerHTML = HistorySearch.controls(page, 'goToSampleSearchPage',
+      sampleQuickFilter === 'sent' ? `${monthStr} 本月寄出` : '全部月份');
+    list = page.items;
+  }
   const container=document.getElementById('sample-list');
   if(!list.length) { container.innerHTML=`<div class="empty-state"><div class="empty-icon">📦</div><p>${keywords.length || sampleStatusFilter || sampleQuickFilter ? '没有匹配的样品，请调整搜索或筛选条件' : '暂无样品数据'}</p></div>`; return; }
 
@@ -2830,7 +2898,7 @@ function renderSamples() {
                 : '';
               return `
               <tr>
-                <td style="white-space:nowrap">${s.date||'-'}</td>
+                <td style="white-space:nowrap">${escapeHtml(s.date || '-')}</td>
                 <td>${bdCell}</td>
                 <td>
                   <div style="display:flex;align-items:center;gap:6px">
@@ -3778,6 +3846,38 @@ function stRemoveInstallment(i) {
 
 /* ---------- 结算月份导航 ---------- */
 let _stYear = 0, _stMonth = 0, _stShowAll = false;
+let _stSearchKey = '', _stSearchPage = 0;
+
+function goToSettlementSearchPage(page) {
+  _stSearchPage = page;
+  const wrap = document.querySelector('#settlement-list > .ui-fit-bottom');
+  if (wrap) wrap.scrollTop = 0;
+  renderSettlement();
+}
+
+function _stDateInRange(date, start, end) {
+  if (!start && !end) return true;
+  const day = (date || '').slice(0, 10);
+  return !!day && (!start || day >= start) && (!end || day <= end);
+}
+
+function _stSearchResults(records, search, dateStart, dateEnd) {
+  const key = search ? JSON.stringify([_stTab, search, dateStart, dateEnd]) : '';
+  if (_stSearchKey !== key) {
+    _stSearchKey = key;
+    _stSearchPage = 0;
+  }
+  const host = document.getElementById('settlement-search-results');
+  if (!search) {
+    host.innerHTML = '';
+    return records;
+  }
+  const page = HistorySearch.page(records, _stSearchPage);
+  _stSearchPage = page.index;
+  host.innerHTML = HistorySearch.controls(page, 'goToSettlementSearchPage',
+    dateStart || dateEnd ? '所选日期范围' : '全部月份');
+  return page.items;
+}
 
 function _stInitMonth() {
   if (_stYear) return;
@@ -3818,13 +3918,6 @@ function setSettlementAll() {
 }
 
 function setSettlementDateRange() {
-  // 自定义日期范围激活时，关闭月份筛选
-  const s = document.getElementById('settlement-date-start').value;
-  const e = document.getElementById('settlement-date-end').value;
-  if (s || e) {
-    _stShowAll = true; // 月份逻辑让位给日期范围
-    _stUpdateMonthLabel();
-  }
   renderSettlement();
 }
 
@@ -3915,8 +4008,6 @@ function setStTab(tab) {
   const isSettled = tab === 'settled';
   document.getElementById('st-filter-pending').style.display = isSettled ? 'none' : '';
   document.getElementById('st-filter-settled').style.display = isSettled ? '' : 'none';
-  document.getElementById('st-stats-title').textContent =
-    tab === 'pending' ? '💰 待结算总览' : tab === 'applied' ? '📤 已申请付款总览' : '✅ 已结算总览';
   // 「新增结算」按钮只在「已申请付款」tab 显示
   const _newBtn = document.getElementById('st-new-settle-btn');
   if (_newBtn) _newBtn.style.display = tab === 'applied' ? '' : 'none';
@@ -4101,13 +4192,16 @@ window.addEventListener('resize', () => {
 /* ---------- 待结算区 ---------- */
 function _renderPendingArea() {
   const today     = new Date().toISOString().slice(0,10);
-  const search    = (document.getElementById('st-pending-search')?.value || '').toLowerCase();
+  const search    = (document.getElementById('st-pending-search')?.value || '').trim().toLowerCase();
   const dateStart = document.getElementById('st-pending-date-start')?.value || '';
   const dateEnd   = document.getElementById('st-pending-date-end')?.value   || '';
   // 当前 tab 模式：pending=未申请付款 / applied=已申请付款（均为未结转）
   const mode = _stTab === 'applied' ? 'applied' : 'pending';
   // 「付款时间」「可转结算」两列只在「已申请付款」tab 显示（待结算阶段还没到付款，无意义）
   const showPayCols = mode === 'applied';
+  const pendingTitle = showPayCols ? '已申请付款' : '待结算';
+  document.getElementById('st-stats-title').textContent = pendingTitle +
+    (search ? ' · 搜索结果汇总' : dateStart || dateEnd ? ' · 所选日期范围汇总' : '总览');
   const _isApplied = (st) => !!(st && _stPayments(st).some(p => p.paid_date));
   const _schedAppliedF   = (sid) => _isApplied((DB.settlements||[]).find(s => String(s.schedule_id) === String(sid) && !s.settled));
   const _contentAppliedF = (cid) => _isApplied((DB.settlements||[]).find(s => String(s.content_id) === String(cid) && !s.settled));
@@ -4127,11 +4221,11 @@ function _renderPendingArea() {
     .filter(s => (Number(s.amount) || 0) > 0)  // 0元（置换/免费）不进待结算
     .filter(s => _schedHasMainLink(s.id) || _schedHasSettle(s.id))
     .filter(s => !search || (s.kol_name||s.talent||'').toLowerCase().includes(search))
-    .filter(s => !dateStart || (s.schedule_date && s.schedule_date >= dateStart))
-    .filter(s => !dateEnd   || (s.schedule_date && s.schedule_date <= dateEnd))
+    .filter(s => _stDateInRange(s.schedule_date, dateStart, dateEnd))
     .sort((a,b) => (b.schedule_date||'').localeCompare(a.schedule_date||''));
 
   // 不关联排期的内容（来自内容发布，无论是否有结算记录）
+  const contentDate = c => (c.publications || [])[0]?.date || (c.created_at || '').slice(0, 10);
   const settledContentIds = new Set((DB.settlements||[]).filter(s => s.settled && s.content_id).map(s => String(s.content_id)));
   let unscheduledContents = (DB.contents||[])
     .filter(c => !c.schedule_id && !settledContentIds.has(String(c.id)))
@@ -4143,28 +4237,14 @@ function _renderPendingArea() {
       return hasLink || hasSettle;
     })
     .filter(c => !search || (c.kol_name||'').toLowerCase().includes(search))
-    .filter(c => {
-      const dateRef = (c.publications||[])[0]?.date || (c.created_at||'').slice(0,10);
-      if (dateStart && dateRef && dateRef < dateStart) return false;
-      if (dateEnd   && dateRef && dateRef > dateEnd)   return false;
-      return true;
-    })
-    .sort((a,b) => {
-      const da = (a.publications||[])[0]?.date || a.created_at || '';
-      const db = (b.publications||[])[0]?.date || b.created_at || '';
-      return db.localeCompare(da);
-    });
+    .filter(c => _stDateInRange(contentDate(c), dateStart, dateEnd))
+    .sort((a,b) => contentDate(b).localeCompare(contentDate(a)));
 
   // 独立结算（手动「＋ 新增结算」生成，不关联排期也不关联内容发布）
   let standaloneSettlements = (DB.settlements||[])
     .filter(s => !s.settled && !s.schedule_id && !s.content_id)
     .filter(s => !search || (s.kol_name||'').toLowerCase().includes(search))
-    .filter(s => {
-      const dRef = s.publish_date || '';
-      if (dateStart && dRef && dRef < dateStart) return false;
-      if (dateEnd   && dRef && dRef > dateEnd)   return false;
-      return true;
-    })
+    .filter(s => _stDateInRange(s.publish_date, dateStart, dateEnd))
     .sort((a,b) => (b.publish_date||'').localeCompare(a.publish_date||''));
 
   // 当前 tab 过滤（badge 由 _updateStBadges 统一计算）
@@ -4234,15 +4314,18 @@ function _renderPendingArea() {
   `;
 
   const container = document.getElementById('settlement-list');
-  if (!scheds.length && !unscheduledContents.length && !standaloneSettlements.length) {
-    container.innerHTML = `<div class="empty-state"><div class="empty-icon">🎉</div><p>所有达人均已结算完成</p></div>`;
+  const totalCount = scheds.length + unscheduledContents.length + standaloneSettlements.length;
+  if (!totalCount) {
+    _stSearchResults([], search, dateStart, dateEnd);
+    const emptyText = search || dateStart || dateEnd ? '没有匹配的结算记录' : '所有达人均已结算完成';
+    container.innerHTML = `<div class="empty-state"><div class="empty-icon">🎉</div><p>${emptyText}</p></div>`;
     return;
   }
 
   const PAY_TYPE_LABEL = { full:'全款付清', installment:'分期付款' };
   const gb = { basic:'#eff6ff', pay:'#fef3c7', act:'#f0fdf4' };
 
-  const bodyRows = scheds.map(sched => {
+  const renderScheduleRow = sched => {
     const st = (DB.settlements||[]).find(s => String(s.schedule_id) === String(sched.id) && !s.settled);
     const talent  = sched.kol_name || sched.talent || '-';
     const _mp = sched.platform||(Array.isArray(sched.platforms)?sched.platforms[0]:'')||'';
@@ -4326,9 +4409,9 @@ function _renderPendingArea() {
         </tr>`;
       return `<tr class="comm-sub-row"><td>${statusHtml}</td>${actualPaidTd}</tr>`;
     }).join('');
-  }).join('');
+  };
 
-  const unscheduledBodyRows = unscheduledContents.map(c => {
+  const renderContentRow = c => {
     const talent = c.kol_name || '—';
     const firstPub = (c.publications||[])[0] || {};
     const plat   = firstPub.platform || '—';
@@ -4407,9 +4490,9 @@ function _renderPendingArea() {
         </tr>`;
       return `<tr class="comm-sub-row"><td>${statusHtml}</td>${showPayCols ? `<td style="text-align:center"><input type="date" value="${escapeHtml(p.actual_paid_date||'')}" style="border:1px solid var(--border);border-radius:4px;padding:2px 4px;font-size:.78rem;background:transparent;cursor:pointer;color:var(--text-primary)" onfocus="this.style.borderColor='var(--primary)'" onblur="this.style.borderColor='var(--border)'" onchange="stSetActualPaidDate(${st.id},${i},this.value)"></td>` : ''}</tr>`;
     }).join('');
-  }).join('');
+  };
 
-  const standaloneBodyRows = standaloneSettlements.map(st => {
+  const renderStandaloneRow = st => {
     const talent = st.kol_name || '—';
     const date   = st.publish_date || '—';
     const pubTag = `<span style="padding:1px 7px;border-radius:10px;font-size:.72rem;background:#ede9fe;color:#5b21b6">独立结算</span>`;
@@ -4466,9 +4549,16 @@ function _renderPendingArea() {
         </tr>`;
       return `<tr class="comm-sub-row"><td>${statusHtml}</td>${showPayCols ? `<td style="text-align:center"><input type="date" value="${escapeHtml(p.actual_paid_date||'')}" style="border:1px solid var(--border);border-radius:4px;padding:2px 4px;font-size:.78rem;background:transparent;cursor:pointer;color:var(--text-primary)" onfocus="this.style.borderColor='var(--primary)'" onblur="this.style.borderColor='var(--border)'" onchange="stSetActualPaidDate(${st.id},${i},this.value)"></td>` : ''}</tr>`;
     }).join('');
-  }).join('');
+  };
 
-  const totalCount = scheds.length + unscheduledContents.length + standaloneSettlements.length;
+  const rows = [
+    ...scheds.map(record => ({ record, date: record.schedule_date || '', render: renderScheduleRow })),
+    ...unscheduledContents.map(record => ({ record, date: contentDate(record), render: renderContentRow })),
+    ...standaloneSettlements.map(record => ({ record, date: record.publish_date || '', render: renderStandaloneRow })),
+  ];
+  if (search) rows.sort((a, b) => b.date.localeCompare(a.date));
+  const bodyRows = _stSearchResults(rows, search, dateStart, dateEnd)
+    .map(({ render, record }) => render(record)).join('');
   container.innerHTML = `
     <div class="ui-fit-bottom" style="background:var(--bg-panel);border-radius:var(--radius);box-shadow:var(--shadow);overflow:auto;max-height:calc(100vh - 220px)">
       <table class="comm-table">
@@ -4485,9 +4575,9 @@ function _renderPendingArea() {
             ${showPayCols ? '<th>付款时间</th><th>可转结算</th>' : ''}
           </tr>
         </thead>
-        <tbody>${bodyRows}${unscheduledBodyRows}${standaloneBodyRows}</tbody>
+        <tbody>${bodyRows}</tbody>
         <tfoot><tr class="comm-footer-row"><td colspan="${showPayCols ? 11 : 9}">
-          共 ${totalCount} 位达人待结算 · 待付 <b style="color:var(--warning)">${_feeSym()}${fmtYuan(pendingAmt)}</b> · 已付 <b style="color:var(--success)">${_feeSym()}${fmtYuan(paidAmt)}</b>
+          ${search ? '搜索结果合计' : '合计'} ${totalCount} 条 · 待付 <b style="color:var(--warning)">${_feeSym()}${fmtYuan(pendingAmt)}</b> · 已付 <b style="color:var(--success)">${_feeSym()}${fmtYuan(paidAmt)}</b>
         </td></tr></tfoot>
       </table>
     </div>`;
@@ -4497,29 +4587,28 @@ function _renderPendingArea() {
 function _renderSettledArea() {
   _stInitMonth();
   _stUpdateMonthLabel();
-  const today    = new Date().toISOString().slice(0,10);
-  const search   = (document.getElementById('settlement-search')?.value||'').toLowerCase();
+  const search = (document.getElementById('settlement-search')?.value || '').trim().toLowerCase();
   const dateStart = document.getElementById('settlement-date-start')?.value || '';
-  const dateEnd   = document.getElementById('settlement-date-end')?.value || '';
+  const dateEnd = document.getElementById('settlement-date-end')?.value || '';
   const hasDateRange = dateStart || dateEnd;
+  const targetMonth = `${_stYear}-${String(_stMonth).padStart(2, '0')}`;
+  const useDefaultMonth = !search && !hasDateRange && !_stShowAll;
+  const statsScope = search ? '搜索结果汇总' : hasDateRange ? '所选日期范围汇总'
+    : useDefaultMonth ? `${targetMonth} 总览` : '全部月份总览';
+  document.getElementById('st-stats-title').textContent = `已结算 · ${statsScope}`;
 
-  let list = (DB.settlements||[]).filter(s => {
+  const schedulesById = new Map((DB.schedules || []).map(s => [String(s.id), s]));
+  const getSchedule = s => s.schedule_id ? schedulesById.get(String(s.schedule_id)) : undefined;
+  const getDate = s => getSchedule(s)?.schedule_date || s.publish_date || s.settled_at || '';
+  const list = (DB.settlements || []).filter(s => {
     if (!s.settled) return false;
-    const sched = s.schedule_id ? (DB.schedules||[]).find(x => String(x.id) === String(s.schedule_id)) : null;
-    const dateRef = sched?.schedule_date || s.publish_date || s.settled_at || '';
-    if (hasDateRange) {
-      if (dateRef) {
-        if (dateStart && dateRef < dateStart) return false;
-        if (dateEnd   && dateRef > dateEnd)   return false;
-      }
-    } else if (!_stShowAll && dateRef) {
-      const target = `${_stYear}-${String(_stMonth).padStart(2,'0')}`;
-      if (dateRef.slice(0,7) !== target) return false;
-    }
-    const name = sched?.kol_name || s.kol_name || s.talent || '';
-    if (search && !name.toLowerCase().includes(search)) return false;
-    return true;
-  }).sort((a,b) => (b.settled_at||'').localeCompare(a.settled_at||''));
+    const date = getDate(s);
+    if (!_stDateInRange(date, dateStart, dateEnd)) return false;
+    if (useDefaultMonth && date && !date.startsWith(targetMonth)) return false;
+    const name = getSchedule(s)?.kol_name || s.kol_name || s.talent || '';
+    return !search || name.toLowerCase().includes(search);
+  }).sort((a,b) => (search ? getDate(b).localeCompare(getDate(a)) : 0)
+    || (b.settled_at || '').localeCompare(a.settled_at || ''));
 
   // badge 由 _updateStBadges 统一计算
 
@@ -4530,7 +4619,6 @@ function _renderSettledArea() {
     const bonus = s.bonus_enabled ? (parseFloat(s.bonus_amount)||0) : 0;
     totalAmt += base + bonus;
   });
-  const paidAmt = totalAmt; // 已结算的全部已付
 
   document.getElementById('settlement-totals').innerHTML = `
     <div style="display:flex;flex-wrap:wrap;gap:8px">
@@ -4546,18 +4634,17 @@ function _renderSettledArea() {
   `;
 
   const container = document.getElementById('settlement-list');
+  const visibleRecords = _stSearchResults(list, search, dateStart, dateEnd);
   if (!list.length) {
-    container.innerHTML = `<div class="empty-state"><div class="empty-icon">✅</div><p>当前时间段暂无已结算记录</p></div>`;
+    const emptyText = search ? '没有匹配的已结算记录' : '当前时间段暂无已结算记录';
+    container.innerHTML = `<div class="empty-state"><div class="empty-icon">✅</div><p>${emptyText}</p></div>`;
     return;
   }
 
-  const PAY_TYPE_LABEL = { full:'全款付清', installment:'分期付款' };
-
-  const bodyRows = list.map(s => {
-    const sched = s.schedule_id ? (DB.schedules||[]).find(x => String(x.id) === String(s.schedule_id)) : null;
+  const bodyRows = visibleRecords.map(s => {
+    const sched = getSchedule(s);
     const talent = sched?.kol_name || s.kol_name || s.talent || '-';
-    const plat = (() => { if (sched) { const mp=sched.platform||(Array.isArray(sched.platforms)?sched.platforms[0]:'')||''; const sp=Array.isArray(sched.sync_platforms)&&sched.sync_platforms.length?sched.sync_platforms:(Array.isArray(sched.platforms)?sched.platforms.slice(1):[]); return mp?(sp.length?`${mp}（主）· ${sp.join(' · ')}`:mp):'-'; } return s.platform || '-'; })();
-    const date   = sched?.schedule_date || s.publish_date || '-';
+    const date = sched?.schedule_date || s.publish_date || '-';
     const base   = parseFloat(s.contract_amount ?? s.amount) || 0;
     const bonus  = s.bonus_enabled ? (parseFloat(s.bonus_amount)||0) : 0;
     const pays   = _stPayments(s);
@@ -4616,7 +4703,7 @@ function _renderSettledArea() {
         </thead>
         <tbody>${bodyRows}</tbody>
         <tfoot><tr class="comm-footer-row"><td colspan="6">
-          共 ${list.length} 条已结算 · 总金额 <b style="color:var(--success)">${_feeSym()}${fmtYuan(totalAmt)}</b>
+          ${search ? '搜索结果合计' : '合计'} ${list.length} 条已结算 · 总金额 <b style="color:var(--success)">${_feeSym()}${fmtYuan(totalAmt)}</b>
         </td></tr></tfoot>
       </table>
     </div>`;
@@ -4988,23 +5075,39 @@ function deleteSupervisor() {
 
 /* ==================== Candidates ==================== */
 let editingCandidateId=null;
+let candidateSearchPage=0;
+let candidateSearchScope='';
+
+function setCandidateSearchPage(index) {
+  candidateSearchPage = index;
+  renderCandidates();
+}
 
 function renderCandidates() {
-  const search=document.getElementById('candidate-search').value.toLowerCase();
+  const search=document.getElementById('candidate-search').value.trim().toLowerCase();
   const coop=document.getElementById('candidate-coop-filter').value;
   const type=document.getElementById('candidate-type-filter').value;
+  const scope = JSON.stringify([search, coop, type]);
+  if (scope !== candidateSearchScope) candidateSearchPage = 0;
+  candidateSearchScope = scope;
 
   let list=DB.candidates.filter(c=>{
-    if(search&&!c.name.toLowerCase().includes(search)) return false;
+    if(search&&!String(c.name || '').toLowerCase().includes(search)) return false;
     if(coop&&c.coop!==coop) return false;
     if(type&&c.type!==type) return false;
     return true;
   });
-  list.sort((a,b)=>new Date(b.date||0)-new Date(a.date||0));
+  list.sort((a,b)=>(b.date||'').localeCompare(a.date||''));
 
+  const results = search ? HistorySearch.page(list, candidateSearchPage) : null;
+  if (results) {
+    candidateSearchPage = results.index;
+    list = results.items;
+  }
+  document.getElementById('candidate-search-results').innerHTML = results ? HistorySearch.controls(results, 'setCandidateSearchPage') : '';
   const tbody=document.getElementById('candidate-tbody');
   if(!list.length) {
-    tbody.innerHTML=`<tr><td colspan="15"><div class="empty-state"><div class="empty-icon">🤝</div><p>暂无候选达人</p></div></td></tr>`;
+    tbody.innerHTML=`<tr><td colspan="17"><div class="empty-state"><div class="empty-icon">🤝</div><p>${search ? '没有匹配的候选达人' : '暂无候选达人'}</p></div></td></tr>`;
     return;
   }
   tbody.innerHTML=list.map(c=>{
@@ -5267,7 +5370,7 @@ function initApp() {
 
 <!-- ============ 达人营销 · 内容排期模块 ============ -->
 <!-- v 参数用作 cache-bust：每次开发改动后递增，确保浏览器加载最新脚本 -->
-<script src="js/schedule/data.js?v=102"></script>
+<script src="js/schedule/data.js?v=103"></script>
 <script src="js/schedule/schedule-picker.js?v=53"></script>
 <script src="js/schedule/calendar.js?v=75"></script>
 <script src="js/schedule/editor.js?v=86"></script>
@@ -5275,12 +5378,12 @@ function initApp() {
 <script src="js/schedule/review-log.js?v=6"></script>
 <script src="js/schedule/dict.js?v=58"></script>
 <script src="js/schedule/recycle-bin.js?v=53"></script>
-<script src="js/schedule/kols-page.js?v=69"></script>
+<script src="js/schedule/kols-page.js?v=70"></script>
 <script src="js/schedule/kols-excel.js?v=53"></script>
-<script src="js/schedule/communication.js?v=129"></script>
-<script src="js/schedule/materials.js?v=7"></script>
+<script src="js/schedule/communication.js?v=130"></script>
+<script src="js/schedule/materials.js?v=8"></script>
 <script src="js/schedule/communication-excel.js?v=57"></script>
-<script src="js/schedule/replacements-page.js?v=52"></script>
+<script src="js/schedule/replacements-page.js?v=53"></script>
 <script src="js/schedule/excel.js?v=53"></script>
 <script src="js/schedule/import.js?v=53"></script>
 <script src="js/schedule/export.js?v=52"></script>

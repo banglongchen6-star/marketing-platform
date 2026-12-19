@@ -65,7 +65,7 @@
     year: 0, month: 0,
     mainPlatform: '全部',
     bd_id: '',
-    q: '',
+    q: '', coQuery: '', searchPage: 0,
     // 自定义列（按当前平台 tab 加载，render 时会按 state.mainPlatform 重载）
     visibleCols: new Set(DEFAULT_VISIBLE),
     colPopOpen: false,
@@ -73,7 +73,7 @@
     coPlatform: '', coAccount: '',
     coEditor: { open: false, mode: 'create', id: null, form: null, errors: {} },
     // 多选删除
-    selectedIds: new Set(),
+    selectedIds: new Set(), visibleIds: new Set(),
     // 编辑器
     editor: {
       open: false, mode: 'create', id: null,
@@ -157,12 +157,7 @@
     bindToolbar();
     // 全选框 indeterminate 状态（HTML 属性无法表达，需 JS 设置）
     setTimeout(() => {
-      const allCb = document.getElementById('__comm-sel-all__');
-      if (allCb) {
-        const allIds = _getAllVisibleContentIds();
-        const selCount = allIds.filter(id => state.selectedIds.has(id)).length;
-        allCb.indeterminate = selCount > 0 && selCount < allIds.length;
-      }
+      updateSelectionControls();
       _alignFrozenCols();
       // 恢复滚动位置
       if (_winY) window.AppScroll.restore(_winY);
@@ -176,12 +171,7 @@
     if (!host) { render(); return; }
     host.innerHTML = renderList();
     setTimeout(() => {
-      const allCb = document.getElementById('__comm-sel-all__');
-      if (allCb) {
-        const allIds = _getAllVisibleContentIds();
-        const selCount = allIds.filter(id => state.selectedIds.has(id)).length;
-        allCb.indeterminate = selCount > 0 && selCount < allIds.length;
-      }
+      updateSelectionControls();
       _alignFrozenCols();
     }, 0);
   }
@@ -208,7 +198,7 @@
     const configured = SD.listPlatforms().map(p => p.name);
     const names = DB._organization?.region === 'overseas' ? configured : [...new Set(['抖音','小红书','B站','视频号','快手', ...configured])];
     const tabs = [{key:'全部',label:'全部平台'}, ...names.map(name => ({key:name,label:name+'平台'})), {key:'公司账号',label:'🏢 公司账号'}];
-    // 公司账号 tab 是独立记录本，不涉及达人内容的月度冻结，故不显示冻结按钮
+    // 公司账号记录独立于达人内容的月度冻结。
     const onCompany = state.mainPlatform === '公司账号';
     const frozen = SD.isMonthFrozen(state.year, state.month);
     const isSupervisor = window.currentUser?.identity === 'supervisor';
@@ -236,27 +226,26 @@
     const bdList = SD.listBdPersonnel ? SD.listBdPersonnel() : SD.listBds();
     const bdOpts = ['<option value="">全部 BD</option>']
       .concat(bdList.map(b => `<option value="${b.id}" ${state.bd_id === b.id ? 'selected' : ''}>${escapeHtml(b.name)}${b._kind==='supervisor'?'（主管）':''}</option>`));
-    const monthLabel = `${state.year}-${String(state.month).padStart(2, '0')}`;
+    const monthLabel = `${state.year}-${SD.pad2(state.month)}`;
     const frozen = SD.isMonthFrozen(state.year, state.month);
     return `
       <div class="sched-toolbar" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
         <button class="sched-month-btn" onclick="CommunicationPage._prevMonth()">‹</button>
         <div class="sched-month-current" style="min-width:96px">${monthLabel}</div>
         <button class="sched-month-btn" onclick="CommunicationPage._nextMonth()">›</button>
-        <input id="__c-search__" class="search-input"
-               style="width:90px"
-               placeholder="🔍 搜达人昵称..." value="${escapeAttr(state.q)}">
+        <input type="search" id="__c-search__" class="search-input" style="width:90px"
+               aria-label="跨月搜索达人昵称" placeholder="搜索达人昵称" value="${escapeAttr(state.q)}">
         <select id="__c-bd__" class="filter-select" style="width:90px">${bdOpts.join('')}</select>
 
-        <!-- 4 KPI -->
-        <div style="display:flex;gap:14px;margin-left:16px;padding:0 14px;border-left:1px solid var(--border)">
+        <div style="display:flex;gap:14px;margin-left:16px;padding:0 14px;border-left:1px solid var(--border)"
+             aria-label="${monthLabel} 月度统计">
           <div>
             <div style="font-size:.72rem;color:var(--text-muted)">月总曝光</div>
             <div style="font-weight:600;color:var(--primary)">${kpi.totalExposureWan.toFixed(2)} 万</div>
             <div style="font-size:.66rem;color:var(--text-muted)">自然 ${kpi.totalViews.toFixed(2)} + 投流 ${kpi.totalPromoViews.toFixed(2)}</div>
           </div>
           <div>
-            <div style="font-size:.72rem;color:var(--text-muted)">已发布花费</div>
+            <div style="font-size:.72rem;color:var(--text-muted)">${monthLabel} 已发布花费</div>
             <div style="font-weight:600">¥${kpi.totalSpend.toLocaleString()}</div>
             <div style="font-size:.66rem;color:var(--text-muted)">合作 ¥${kpi.totalPrice.toLocaleString()} + 投流 ¥${kpi.totalPromoCost.toLocaleString()}</div>
           </div>
@@ -278,7 +267,7 @@
           </button>
           <button class="btn btn-secondary btn-sm" onclick="CommunicationPage._toggleColPop(event)">${BrandUI.icon('settings')} 自定义列</button>
           <button class="btn btn-secondary btn-sm" onclick="CommunicationIE.openImport()" title="从 Excel 导入">${BrandUI.icon('download')} 导入</button>
-          <button class="btn btn-secondary btn-sm" onclick="CommunicationIE.doExport()" title="导出当前月份、平台和BD的已发布数据到 Excel">${BrandUI.icon('upload')} 导出</button>
+          <button class="btn btn-secondary btn-sm" onclick="CommunicationIE.doExport()" title="导出当前月份、平台和BD的已发布数据到 Excel">${BrandUI.icon('upload')} 导出 ${monthLabel}</button>
           ${frozen ? '' : `<button class="btn btn-primary btn-sm" onclick="CommunicationPage.openEditor()">${BrandUI.icon('plus')} 新增内容</button>`}
           ${state.colPopOpen ? renderColPop() : ''}
         </div>
@@ -374,83 +363,152 @@
     window.toast && window.toast('列配置已保存', 'success');
   }
 
-  function bindToolbar() {
-    const s = document.getElementById('__c-search__');
-    if (s) {
-      let t; s.addEventListener('input', e => {
-        clearTimeout(t);
-        t = setTimeout(() => { state.q = e.target.value; paintList(); }, 200); // 只换列表，搜索框不重建、焦点不丢
-      });
-    }
-    const b = document.getElementById('__c-bd__');
-    if (b) b.addEventListener('change', e => { state.bd_id = e.target.value; render(); });
+  function resetSearchPage() {
+    state.searchPage = 0;
+    state.selectedIds.clear();
   }
 
-  function _setMainPlatform(p) { state.mainPlatform = p; state.selectedIds.clear(); render(); }
+  function bindSearch(id, queryKey, paint) {
+    const input = document.getElementById(id);
+    if (!input) return;
+    let timer;
+    const change = () => {
+      if (state[queryKey] === input.value) return;
+      clearTimeout(timer);
+      state[queryKey] = input.value;
+      resetSearchPage();
+      state.visibleIds.clear();
+      updateSelectionControls();
+      const apply = () => {
+        if (!input.isConnected) return;
+        paint();
+      };
+      if (!input.value.trim()) apply();
+      else timer = setTimeout(apply, 180);
+    };
+    input.addEventListener('input', event => { if (!event.isComposing) change(); });
+    input.addEventListener('compositionend', change);
+  }
+
+  function bindToolbar() {
+    bindSearch('__c-search__', 'q', paintList);
+    document.getElementById('__c-bd__')?.addEventListener('change', event => {
+      state.q = document.getElementById('__c-search__').value;
+      state.bd_id = event.target.value;
+      resetSearchPage();
+      render();
+    });
+  }
+
+  function _setMainPlatform(platform) {
+    const searchInput = document.getElementById(state.mainPlatform === '公司账号' ? '__co-search__' : '__c-search__');
+    if (searchInput) state[state.mainPlatform === '公司账号' ? 'coQuery' : 'q'] = searchInput.value;
+    state.mainPlatform = platform;
+    resetSearchPage();
+    render();
+  }
   function _prevMonth() {
     if (state.month === 1) { state.year--; state.month = 12; } else state.month--;
-    state.selectedIds.clear(); render();
+    resetSearchPage();
+    render();
   }
   function _nextMonth() {
     if (state.month === 12) { state.year++; state.month = 1; } else state.month++;
-    state.selectedIds.clear(); render();
+    resetSearchPage();
+    render();
+  }
+  function _searchPage(index) {
+    state.searchPage = index;
+    state.selectedIds.clear();
+    if (state.mainPlatform === '公司账号') _paintCompanyList();
+    else paintList();
   }
 
-  /* ------------------------- 多选删除 ------------------------- */
-  function _getAllVisibleContentIds() {
-    const list = SD.listContents({
-      year: state.year, month: state.month,
+  function contentList(query = '') {
+    return SD.listContents({
+      year: query ? undefined : state.year,
+      month: query ? undefined : state.month,
+      mainPlatform: state.mainPlatform,
       bd_id: state.bd_id || undefined,
-      q: state.q || undefined,
+      q: query,
+      withPlaceholders: true,
     });
-    return list.filter(c => !c._placeholder && c.id).map(c => String(c.id));
+  }
+
+  function renderContentSearchList(list) {
+    const searching = !!state.q.trim();
+    const page = searching ? HistorySearch.page(list, state.searchPage) : null;
+    if (page) state.searchPage = page.index;
+    const items = page ? page.items : list;
+    state.visibleIds = new Set(items
+      .filter(c => !c._placeholder && c.id != null && !SD.contentDeleteIssue(c))
+      .map(c => String(c.id)));
+    state.selectedIds = new Set([...state.selectedIds].filter(id => state.visibleIds.has(id)));
+    const controls = page ? HistorySearch.controls(page, 'CommunicationPage._searchPage') : '';
+    return {items, controls, searching};
+  }
+
+  function contentStatsOptions(searching) {
+    return searching ? { mainPlatform: state.mainPlatform }
+      : { year: state.year, month: state.month, mainPlatform: state.mainPlatform };
+  }
+
+  function renderSelectAll() {
+    const total = state.visibleIds.size;
+    return `<input type="checkbox" id="__comm-sel-all__" aria-label="选择本页可删除的记录"
+      ${total && state.selectedIds.size === total ? 'checked' : ''} ${total ? '' : 'disabled'}
+      onchange="CommunicationPage._selectAll(this.checked)">`;
+  }
+
+  function updateSelectionControls() {
+    const btn = document.getElementById('__bulk-del-btn__');
+    const count = state.selectedIds.size;
+    if (btn) {
+      btn.innerHTML = BrandUI.icon('trash') + (count > 0 ? ` 删除选中 (${count})` : ' 删除选中');
+      btn.disabled = count === 0;
+    }
+    const allCb = document.getElementById('__comm-sel-all__');
+    if (allCb) {
+      const total = state.visibleIds.size;
+      allCb.disabled = total === 0;
+      allCb.checked = total > 0 && count === total;
+      allCb.indeterminate = count > 0 && count < total;
+    }
   }
 
   function _toggleSelect(id) {
     const sid = String(id);
+    if (!state.visibleIds.has(sid)) return;
     if (state.selectedIds.has(sid)) state.selectedIds.delete(sid);
     else state.selectedIds.add(sid);
-    // 局部刷新：只更新删除按钮和全选框，不重渲染整张表
-    const btn = document.getElementById('__bulk-del-btn__');
-    if (btn) {
-      btn.innerHTML = BrandUI.icon('trash') + (state.selectedIds.size > 0 ? ` 删除选中 (${state.selectedIds.size})` : ' 删除选中');
-      btn.disabled = state.selectedIds.size === 0;
-    }
-    const allCb = document.getElementById('__comm-sel-all__');
-    if (allCb) {
-      const allIds = _getAllVisibleContentIds();
-      const selCount = allIds.filter(id => state.selectedIds.has(id)).length;
-      allCb.checked = selCount === allIds.length && allIds.length > 0;
-      allCb.indeterminate = selCount > 0 && selCount < allIds.length;
-    }
+    updateSelectionControls();
   }
 
   function _selectAll(checked) {
-    const allIds = _getAllVisibleContentIds();
-    if (checked) allIds.forEach(id => state.selectedIds.add(id));
-    else state.selectedIds.clear();
-    render();
+    state.selectedIds = checked ? new Set(state.visibleIds) : new Set();
+    paintList();
   }
 
   function _deleteSelected() {
-    if (state.selectedIds.size === 0) return;
-    if (SD.isMonthFrozen(state.year, state.month)) {
-      window.toast && window.toast('该月已冻结，请先解冻再删除', 'error');
-      return;
-    }
-    const count = state.selectedIds.size;
-    window.appConfirm(`确认删除选中的 ${count} 条内容发布记录？操作不可恢复。`, () => {
+    const selected = [...state.selectedIds].filter(id => state.visibleIds.has(id));
+    if (!selected.length) return;
+    window.appConfirm(`确认删除本页选中的 ${selected.length} 条内容发布记录？关联的结算记录将一并删除，操作不可恢复。`, () => {
       let deleted = 0, settlements = 0;
-      [...state.selectedIds].forEach(id => {
+      const failures = [];
+      selected.forEach(id => {
+        if (!state.selectedIds.has(id) || !state.visibleIds.has(id)) return;
         try {
           const res = SD.deleteContent(id);
           deleted++;
           settlements += res.deletedSettlements || 0;
-        } catch(e) {}
+        } catch(e) {
+          failures.push(e.message);
+        }
       });
       state.selectedIds.clear();
       const msg = settlements > 0 ? `已删除 ${deleted} 条（含 ${settlements} 条结算记录）` : `已删除 ${deleted} 条`;
-      window.toast && window.toast(msg, 'info');
+      window.toast && window.toast(failures.length ? `${msg}，${failures.length} 条无法删除：${failures[0]}` : msg,
+        failures.length ? 'error' : 'info');
       render();
     }, { okText: '删除', danger: true });
   }
@@ -458,7 +516,7 @@
   /* ------------------------- 列表（主行 + 子行） ------------------------- */
   function getActiveColumns() {
     // 所有字段均可在任意平台视图中启用（douyinOnly 仅作说明，不再过滤）
-    return ALL_COLUMNS.filter(c => state.visibleCols.has(c.key));
+    return ALL_COLUMNS.filter(c => state.visibleCols.has(c.key) || (state.q.trim() && c.key === 'date'));
   }
 
   // 分组表头样式/标签
@@ -497,10 +555,10 @@
    * 通用内联编辑：点击单元格 → input，Enter/失焦保存，Esc 取消
    */
   function _inlineEditField(contentId, pubId, field, tdEl) {
-    if (SD.isMonthFrozen(state.year, state.month)) { toast('该月已冻结，请先解冻再编辑', 'error'); return; }
     if (tdEl.querySelector('input')) return;
     const content = (window.DB.contents || []).find(c => idEq(c.id, contentId));
     if (!content) return;
+    if (SD.isContentFrozen(content)) { toast('记录涉及已冻结月份，请先解冻再编辑', 'error'); return; }
     const pub = (content.publications || []).find(p => idEq(p.id, pubId));
     if (!pub) return;
     const current = pub[field];
@@ -587,20 +645,25 @@
   }
 
   /* 单平台模式：按「日期 vs 今天」分区渲染（发布区/待发布区/未排期 + 分隔条） */
-  function _partitionRows(list, activeCols, isDouyin) {
+  function _partitionRows(list, activeCols, isDouyin, searching = false) {
     const _t = new Date();
     const todayStr = `${_t.getFullYear()}-${String(_t.getMonth()+1).padStart(2,'0')}-${String(_t.getDate()).padStart(2,'0')}`;
     const colCount = activeCols.length + 5;
     const sectionLabel = {
       0: `📋 发布区　<span style="font-weight:400;color:#64748b">已到发布日（今天 ${todayStr} 在最上）</span>`,
-      1: `🕓 待发布区　<span style="font-weight:400;color:#64748b">未到发布日（最近的在最上）</span>`,
+      1: `🕓 待发布区　<span style="font-weight:400;color:#64748b">${searching ? '未到发布日（日期倒序）' : '未到发布日（最近的在最上）'}</span>`,
       2: `📎 未排期　<span style="font-weight:400;color:#64748b">未填发布日期</span>`,
     };
     const sectionBg = { 0:'#eef6ff', 1:'#fff7ed', 2:'#f3f4f6' };
     const sectionFg = { 0:'#1e40af', 1:'#9a3412', 2:'#475569' };
-    const effOf = c => ((c.publications||[])[0]?.date) || (SD.resolveContent(c)?.schedule_date) || '';
+    const effOf = c => {
+      const pubs = c.publications || [];
+      const date = searching ? pubs.filter(p => p.platform === state.mainPlatform)
+        .reduce((latest, p) => p.date && p.date > latest ? p.date : latest, '') : pubs[0]?.date;
+      return date || SD.resolveContent(c)?.schedule_date || '';
+    };
     const grpOf = c => { const d = effOf(c); if (!d) return 2; return d <= todayStr ? 0 : 1; };
-    const sorted = [...list].sort((a, b) => {
+    const sorted = searching ? list : [...list].sort((a, b) => {
       const ga = grpOf(a), gb = grpOf(b);
       if (ga !== gb) return ga - gb;
       const da = effOf(a), db = effOf(b);
@@ -617,44 +680,33 @@
         lastGrp = g;
         divider = `<tr class="comm-section-row"><td colspan="${colCount}" style="background:${sectionBg[g]};color:${sectionFg[g]};font-weight:700;font-size:.82rem;padding:7px 12px;position:sticky;left:0;border-top:2px solid ${sectionFg[g]}22">${sectionLabel[g]}</td></tr>`;
       }
-      const row = c._placeholder ? renderPlaceholderRow(c, activeCols) : renderContentRows(c, isDouyin, activeCols, false);
+      const row = c._placeholder ? renderPlaceholderRow(c, activeCols) : renderContentRows(c, isDouyin, activeCols, false, SD.isContentFrozen(c));
       return divider + row;
     }).join('');
   }
 
   function renderList() {
     if (state.mainPlatform === '全部') return renderAllPlatformsList();
-    const list = SD.listContents({
-      year: state.year, month: state.month,
-      mainPlatform: state.mainPlatform,
-      bd_id: state.bd_id || undefined,
-      q: state.q || undefined,
-      withPlaceholders: true,
-    });
+    const matches = contentList(state.q.trim());
+    const {items: list, controls, searching} = renderContentSearchList(matches);
     if (!list.length) {
-      return `<div style="background:var(--bg-panel);border-radius:var(--radius);padding:60px 16px;text-align:center;color:var(--text-muted);box-shadow:var(--shadow)">
+      return controls + `<div style="background:var(--bg-panel);border-radius:var(--radius);padding:60px 16px;text-align:center;color:var(--text-muted);box-shadow:var(--shadow)">
         <div style="font-size:2rem;margin-bottom:8px">📭</div>
-        <div>${state.mainPlatform} 当月暂无发布数据</div>
-        <div style="font-size:.78rem;color:var(--text-muted);margin-top:6px">点击右上「+ 新增」录入；需要先在排期里有对应排期</div>
+        <div>${searching ? '没有匹配的记录' : state.mainPlatform + ' 当月暂无发布数据'}</div>
+        ${searching ? '' : '<div style="font-size:.78rem;color:var(--text-muted);margin-top:6px">点击右上「+ 新增」录入；需要先在排期里有对应排期</div>'}
       </div>`;
     }
     const isDouyin = state.mainPlatform === '抖音';
     const activeCols = getActiveColumns();
     // 操作列需要 1 列（非冻结），tfoot colspan = activeCols.length + 1（昵称） + 1（操作）
-    const realList = list.filter(c => !c._placeholder);
-    return `
+    const realList = matches.filter(c => !c._placeholder);
+    return controls + `
       <div class="ui-fit-bottom" style="background:var(--bg-panel);border-radius:var(--radius);box-shadow:var(--shadow);overflow:auto;max-height:calc(100vh - 240px)">
         <table class="comm-table">
           <thead>
             <tr class="comm-group-header">
               <th rowspan="2" class="comm-fz1" style="width:36px;text-align:center;background:#fafbfd;padding:4px">
-                ${(function(){
-                  const _ids = _getAllVisibleContentIds();
-                  const _sel = _ids.filter(id => state.selectedIds.has(id)).length;
-                  const _chk = _ids.length > 0 && _sel === _ids.length ? 'checked' : '';
-                  return `<input type="checkbox" id="__comm-sel-all__" title="全选/取消全选"
-                    ${_chk} onchange="CommunicationPage._selectAll(this.checked)">`;
-                })()}
+                ${renderSelectAll()}
               </th>
               <th rowspan="2" class="comm-fz2" style="background:#fafbfd;min-width:120px">${state.mainPlatform}昵称</th>
               ${_renderGroupHeaderCells(activeCols)}
@@ -665,10 +717,10 @@
             </tr>
           </thead>
           <tbody>
-            ${_partitionRows(list, activeCols, isDouyin)}
+            ${_partitionRows(list, activeCols, isDouyin, searching)}
           </tbody>
           <tfoot>
-            ${renderListFooter(realList, activeCols.length + 1, false)}
+            ${renderListFooter(realList, activeCols.length + 1, false, searching)}
           </tfoot>
         </table>
       </div>
@@ -775,7 +827,7 @@
         ${escapeHtml(dateStr)} &nbsp;·&nbsp; ${escapeHtml(platStr)}
       </td>
       <td class="comm-actions">
-        <button class="btn btn-primary btn-sm" onclick="CommunicationPage.openEditor(null,'${s.id}')">填待发布</button>
+        ${SD.isContentFrozen(c) ? '<span style="color:#92400e;font-size:.72rem">🔒 已冻结</span>' : `<button class="btn btn-primary btn-sm" onclick="CommunicationPage.openEditor(null,'${s.id}')">填待发布</button>`}
       </td>
       <td class="comm-actions">${phStBtn}</td>
       <td class="comm-actions"></td>
@@ -810,14 +862,14 @@
           ${stBtn}
         </td>
         <td rowspan="${total}" class="comm-actions" style="vertical-align:middle">
-          <button class="btn btn-danger btn-sm" onclick="CommunicationPage._delete('${content.id}')">删除</button>
+          ${SD.contentDeleteIssue(content) ? '<span style="font-size:.72rem;color:var(--text-muted)">已保留结算</span>' : `<button class="btn btn-danger btn-sm" onclick="CommunicationPage._delete('${content.id}')">删除</button>`}
         </td>`;
     // 主行
     let html = `
       <tr class="comm-main-row" data-id="${content.id}" style="${rowStyle}">
         <td rowspan="${total}" class="comm-fz1" style="width:36px;text-align:center;background:#fafbfd;vertical-align:middle;padding:4px">
           <input type="checkbox" onchange="CommunicationPage._toggleSelect('${content.id}')"
-            ${state.selectedIds.has(String(content.id)) ? 'checked' : ''}>
+            ${state.selectedIds.has(String(content.id)) ? 'checked' : ''} ${state.visibleIds.has(String(content.id)) ? '' : 'disabled'}>
         </td>
         <td rowspan="${total}" class="comm-fz2" style="font-weight:600;background:#fafbfd;vertical-align:middle">
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
@@ -844,12 +896,12 @@
     return html;
   }
 
-  function renderListFooter(list, colCount, readOnly = false) {
-    const kpi = SD.getPublishedStats(list, { year: state.year, month: state.month, mainPlatform: state.mainPlatform });
+  function renderListFooter(list, colCount, readOnly = false, searching = false) {
+    const kpi = SD.getPublishedStats(list, contentStatsOptions(searching));
     return `
       <tr class="comm-footer-row">
         <td colspan="${colCount + (readOnly ? 1 : 4)}">
-          <span style="color:var(--text-secondary)">已发布合计 ${kpi.contentCount} 条内容 ·
+          <span style="color:var(--text-secondary)">${searching ? '全部月份搜索结果 · ' : ''}已发布合计 ${kpi.contentCount} 条内容 ·
           合作费 <b style="color:var(--primary)">¥${kpi.totalPrice.toLocaleString()}</b> ·
           播放量 <b style="color:var(--success)">${kpi.totalViews.toFixed(2)} 万</b></span>
         </td>
@@ -859,17 +911,13 @@
 
   /* ------------------------- 全部平台视图（动态列，与单平台视图共用列系统） ------------------------- */
   function renderAllPlatformsList() {
-    const list = SD.listContents({
-      year: state.year, month: state.month,
-      bd_id: state.bd_id || undefined,
-      q: state.q || undefined,
-      withPlaceholders: true,
-    });
+    const matches = contentList(state.q.trim());
+    const {items: list, controls, searching} = renderContentSearchList(matches);
     if (!list.length) {
-      return `<div style="background:var(--bg-panel);border-radius:var(--radius);padding:60px 16px;text-align:center;color:var(--text-muted);box-shadow:var(--shadow)">
+      return controls + `<div style="background:var(--bg-panel);border-radius:var(--radius);padding:60px 16px;text-align:center;color:var(--text-muted);box-shadow:var(--shadow)">
         <div style="font-size:2rem;margin-bottom:8px">📭</div>
-        <div>当月暂无发布数据</div>
-        <div style="font-size:.78rem;color:var(--text-muted);margin-top:6px">点击右上「+ 新增」录入</div>
+        <div>${searching ? '没有匹配的记录' : '当月暂无发布数据'}</div>
+        ${searching ? '' : '<div style="font-size:.78rem;color:var(--text-muted);margin-top:6px">点击右上「+ 新增」录入</div>'}
       </div>`;
     }
 
@@ -895,17 +943,19 @@
     const _t = new Date();
     const todayStr = `${_t.getFullYear()}-${String(_t.getMonth()+1).padStart(2,'0')}-${String(_t.getDate()).padStart(2,'0')}`;
     // 每条记录的「有效日期」=主平台发布日期，没有则用排期计划日期（两者已同步，通常相等）
-    const effOf = bl => (bl.items[0]?.p.date || bl.r.schedule_date || '');
+    const effOf = bl => (searching
+      ? bl.items.reduce((latest, item) => item.p.date && item.p.date > latest ? item.p.date : latest, '')
+      : bl.items[0]?.p.date) || bl.r.schedule_date || '';
     // 分区：0=发布区(日期≤今天)  1=待发布区(日期>今天)  2=未排期(无日期)
     const grpOf = bl => { const d = effOf(bl); if (!d) return 2; return d <= todayStr ? 0 : 1; };
     const blocks = [...blockMap.values()];
 
-    const kpi = SD.getPublishedStats(realList, { year: state.year, month: state.month });
+    const kpi = SD.getPublishedStats(matches.filter(c => !c._placeholder), contentStatsOptions(searching));
 
     const snapMap = { d0:'当天', d3:'3d', d7:'7d', d30:'30d' };
 
     // 渲染单个单元格（带内联编辑 & rowspan 控制）
-    function renderCell(col, p, c, r, i, total, sameCategory) {
+    function renderCell(col, p, c, r, i, total, sameCategory, frozen) {
       // price / fans：主行 rowspan，子行跳过
       if (col.key === 'price') {
         if (i > 0) return '';
@@ -933,20 +983,19 @@
         const chip = p.snapshot_day && snapMap[p.snapshot_day]
           ? `<span style="margin-left:4px;font-size:.62rem;padding:1px 5px;border-radius:3px;background:${p.snapshot_day==='d7'?'#dcfce7':'#fef3c7'};color:${p.snapshot_day==='d7'?'#15803d':'#92400e'};font-weight:500">${snapMap[p.snapshot_day]}</span>`
           : '';
-        if (allFrozen || i === 0) return `<td style="vertical-align:middle">${escapeHtml(p.date || '-')}${chip}</td>`;
+        if (frozen || i === 0) return `<td style="vertical-align:middle">${escapeHtml(p.date || '-')}${chip}</td>`;
         const display = p.date ? escapeHtml(p.date) + chip : '<span style="color:var(--text-muted);font-size:.78rem">-</span>';
         return `<td style="cursor:pointer;vertical-align:middle" onclick="CommunicationPage._inlineEditDate('${c.id}','${p.id}',this)" title="点击修改同步平台发布日期">${display}</td>`;
       }
       // 其余列（含 platform/link/views/inline-edit）统一走 renderPubTd
-      return renderPubTd(p, col.key, c, r, allFrozen);
+      return renderPubTd(p, col.key, c, r, frozen);
     }
 
-    const allFrozen = SD.isMonthFrozen(state.year, state.month);
     // 分隔条：发布区 / 待发布区 / 未排期
     const _colCount = activeCols.length + 5; // 选择框 + 昵称 + 数据列 + 操作3列
     const _sectionLabel = {
       0: `📋 发布区　<span style="font-weight:400;color:#64748b">已到发布日（今天 ${todayStr} 在最上）</span>`,
-      1: `🕓 待发布区　<span style="font-weight:400;color:#64748b">未到发布日（最近的在最上）</span>`,
+      1: `🕓 待发布区　<span style="font-weight:400;color:#64748b">${searching ? '未到发布日（日期倒序）' : '未到发布日（最近的在最上）'}</span>`,
       2: `📎 未排期　<span style="font-weight:400;color:#64748b">未填发布日期</span>`,
     };
     const _sectionBg = { 0:'#eef6ff', 1:'#fff7ed', 2:'#f3f4f6' };
@@ -956,7 +1005,9 @@
       _isPlaceholder: true, ph, c: ph, r: SD.resolveContent(ph), items: [],
     }));
     // 真实内容 + 占位行 统一排序：发布区(日期≤今天,倒序) → 待发布区(日期>今天,升序) → 未排期(无日期)
-    const entries = [...blocks, ...phBlocks].sort((a, b) => {
+    const entries = searching
+      ? list.map(c => c._placeholder ? phBlocks.find(bl => bl.ph === c) : blockMap.get(c.id))
+      : [...blocks, ...phBlocks].sort((a, b) => {
       const ga = grpOf(a), gb = grpOf(b);
       if (ga !== gb) return ga - gb;
       const da = effOf(a), db = effOf(b);
@@ -980,13 +1031,26 @@
 
       const total = bl.items.length;
       const { r } = bl;
+      const frozen = SD.isContentFrozen(bl.c);
+      if (!total) {
+        const c = bl.c;
+        return _divider + `<tr class="comm-main-row" data-id="${c.id}">
+          <td><input type="checkbox" onchange="CommunicationPage._toggleSelect('${c.id}')"
+            ${state.selectedIds.has(String(c.id)) ? 'checked' : ''} ${state.visibleIds.has(String(c.id)) ? '' : 'disabled'}></td>
+          <td><strong>${escapeHtml(r.talent)}</strong></td>
+          <td colspan="${activeCols.length}">${escapeHtml(r.schedule_date || (c.created_at || '').slice(0,10) || '-')} · 未填发布明细</td>
+          ${frozen ? '<td colspan="3">🔒 已冻结</td>' : `<td><button class="btn btn-secondary btn-sm" onclick="CommunicationPage.openEditor('${c.id}')">编辑</button></td>
+            <td>${_payStatusTag(c.schedule_id || null, c.id)}</td>
+            <td>${SD.contentDeleteIssue(c) ? '' : `<button class="btn btn-danger btn-sm" onclick="CommunicationPage._delete('${c.id}')">删除</button>`}</td>`}
+        </tr>`;
+      }
       const sameCategory = bl.items.every(item => item.r.category === bl.items[0].r.category);
 
       return _divider + bl.items.map(({ p, c }, i) => {
-        const cells = activeCols.map(col => renderCell(col, p, c, r, i, total, sameCategory)).join('');
+        const cells = activeCols.map(col => renderCell(col, p, c, r, i, total, sameCategory, frozen)).join('');
         const cStBtn = _payStatusTag(c.schedule_id || null, c.id);
         const opCell = i === 0
-          ? allFrozen
+          ? frozen
             ? `<td rowspan="${total}" colspan="3" class="comm-actions" style="vertical-align:middle">
                  <span style="font-size:.72rem;color:#92400e">🔒</span>
                </td>`
@@ -997,14 +1061,14 @@
                  ${cStBtn}
                </td>
                <td rowspan="${total}" class="comm-actions" style="vertical-align:middle">
-                 <button class="btn btn-danger btn-sm" onclick="CommunicationPage._delete('${c.id}')">删除</button>
+                 ${SD.contentDeleteIssue(c) ? '<span style="font-size:.72rem;color:var(--text-muted)">已保留结算</span>' : `<button class="btn btn-danger btn-sm" onclick="CommunicationPage._delete('${c.id}')">删除</button>`}
                </td>`
           : '';
         if (i === 0) {
-          return `<tr class="comm-main-row" data-id="${c.id}" style="${allFrozen ? 'opacity:.6' : ''}">
+          return `<tr class="comm-main-row" data-id="${c.id}" style="${frozen ? 'opacity:.6' : ''}">
             <td rowspan="${total}" class="comm-fz1" style="width:36px;text-align:center;background:#fafbfd;vertical-align:middle;padding:4px">
               <input type="checkbox" onchange="CommunicationPage._toggleSelect('${c.id}')"
-                ${state.selectedIds.has(String(c.id)) ? 'checked' : ''}>
+                ${state.selectedIds.has(String(c.id)) ? 'checked' : ''} ${state.visibleIds.has(String(c.id)) ? '' : 'disabled'}>
             </td>
             <td rowspan="${total}" class="comm-fz2" style="font-weight:600;background:#fafbfd;vertical-align:middle">
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
@@ -1020,19 +1084,13 @@
       }).join('');
     }).join('');
 
-    return `
+    return controls + `
       <div class="ui-fit-bottom" style="background:var(--bg-panel);border-radius:var(--radius);box-shadow:var(--shadow);overflow:auto;max-height:calc(100vh - 240px)">
         <table class="comm-table">
           <thead>
             <tr class="comm-group-header">
               <th rowspan="2" class="comm-fz1" style="width:36px;text-align:center;background:#fafbfd;padding:4px">
-                ${(function(){
-                  const _ids = _getAllVisibleContentIds();
-                  const _sel = _ids.filter(id => state.selectedIds.has(id)).length;
-                  const _chk = _ids.length > 0 && _sel === _ids.length ? 'checked' : '';
-                  return `<input type="checkbox" id="__comm-sel-all__" title="全选/取消全选"
-                    ${_chk} onchange="CommunicationPage._selectAll(this.checked)">`;
-                })()}
+                ${renderSelectAll()}
               </th>
               <th rowspan="2" class="comm-fz2" style="background:#fafbfd;min-width:130px">达人昵称</th>
               ${_renderGroupHeaderCells(activeCols)}
@@ -1048,10 +1106,10 @@
           <tfoot>
             <tr class="comm-footer-row">
               <td colspan="${activeCols.length + 5}">
-                <span style="color:var(--text-secondary)">已发布合计 ${kpi.talentCount} 位达人 · ${kpi.publicationCount} 次发布 ·
+                <span style="color:var(--text-secondary)">${searching ? '全部月份搜索结果 · ' : ''}已发布合计 ${kpi.talentCount} 位达人 · ${kpi.publicationCount} 次发布 ·
                 合作费 <b style="color:var(--primary)">¥${kpi.totalPrice.toLocaleString()}</b> ·
                 播放量 <b style="color:var(--success)">${kpi.totalViews.toFixed(2)} 万</b></span>
-                ${placeholders.length ? `<span style="margin-left:12px;color:var(--text-muted)">· 待填写 ${placeholders.length} 条</span>` : ''}
+                ${matches.some(c => c._placeholder) ? `<span style="margin-left:12px;color:var(--text-muted)">· 待填写 ${matches.filter(c => c._placeholder).length} 条</span>` : ''}
               </td>
             </tr>
           </tfoot>
@@ -1081,15 +1139,17 @@
   }
 
   function openEditor(id, preScheduleId) {
-    if (id && SD.isMonthFrozen(state.year, state.month)) {
-      window.toast && window.toast('该月已冻结，请先解冻再编辑', 'error');
+    const content = id ? window.DB.contents.find(c => idEq(c.id, id)) :
+      preScheduleId ? { schedule_id: preScheduleId } : null;
+    if (content ? SD.isContentFrozen(content) : SD.isMonthFrozen(state.year, state.month)) {
+      window.toast && window.toast('记录涉及已冻结月份，请先解冻再编辑', 'error');
       return;
     }
     ensureEditorNode();
     state.editor.errors = {};
     state.editor.fromPlaceholder = false;
     if (id) {
-      const c = window.DB.contents.find(x => x.id === id);
+      const c = window.DB.contents.find(x => idEq(x.id, id));
       if (!c) return;
       state.editor.mode = 'edit';
       state.editor.id = id;
@@ -1113,7 +1173,7 @@
       state.editor.form = defaultForm();
       // 从占位排期预填
       if (preScheduleId) {
-        const s = (window.DB?.schedules || []).find(x => x.id === preScheduleId);
+        const s = (window.DB?.schedules || []).find(x => idEq(x.id, preScheduleId));
         if (s) {
           const mp = s.platform || (Array.isArray(s.platforms) ? s.platforms[0] : '') || '';
           const sp = Array.isArray(s.sync_platforms) && s.sync_platforms.length
@@ -1646,6 +1706,11 @@
         price: f.price !== '' ? (Number(f.price) || 0) : null,
         publications: f.publications,
       };
+      // 先验证原记录与目标记录月份，再做可能立即保存的关联排期或新建达人操作。
+      const existing = state.editor.mode === 'edit' ? window.DB.contents.find(c => idEq(c.id, state.editor.id)) : null;
+      if (state.editor.mode === 'edit' && !existing) throw new Error('内容记录不存在');
+      if (existing) SD.assertContentWritable(existing);
+      SD.assertContentWritable({ created_at: SD.nowISO(), ...existing, ...data });
       // 不关联排期时，把达人综合信息写入达人库（达人类型/粉丝/BD/平台），并回写 kol_id 以便统计合作次数/金额
       // 仅「新增」时建/补达人；编辑时不再按名重建，避免改昵称产生孤儿达人
       if (f.schedule_id === 'none' && f.kol_name.trim() && state.editor.mode !== 'edit') {
@@ -1699,10 +1764,10 @@
   }
 
   function _delete(id) {
-    if (SD.isMonthFrozen(state.year, state.month)) {
-      window.toast && window.toast('该月已冻结，请先解冻再删除', 'error');
-      return;
-    }
+    const content = window.DB.contents.find(c => idEq(c.id, id));
+    if (!content) return;
+    const issue = SD.contentDeleteIssue(content);
+    if (issue) { window.toast && window.toast(issue, 'error'); return; }
     window.appConfirm('删除这条内容？关联的达人结算记录也会一并删除，不可恢复。', () => {
       try {
         const res = SD.deleteContent(id);
@@ -1725,11 +1790,11 @@
    * @param {HTMLElement} tdEl 被点击的 <td>
    */
   function _inlineEditLink(contentId, pubId, tdEl) {
-    if (SD.isMonthFrozen(state.year, state.month)) { toast('该月已冻结，请先解冻再编辑', 'error'); return; }
     if (tdEl.querySelector('input')) return; // 已在编辑中
 
     const content = (window.DB.contents || []).find(c => idEq(c.id, contentId));
     if (!content) return;
+    if (SD.isContentFrozen(content)) { toast('记录涉及已冻结月份，请先解冻再编辑', 'error'); return; }
     const pub = (content.publications || []).find(p => idEq(p.id, pubId));
     const currentLink = pub ? (pub.link || '') : '';
 
@@ -1777,11 +1842,11 @@
    * 点击播放量单元格 → 内联编辑（万，支持小数）
    */
   function _inlineEditViews(contentId, pubId, tdEl) {
-    if (SD.isMonthFrozen(state.year, state.month)) { toast('该月已冻结，请先解冻再编辑', 'error'); return; }
     if (tdEl.querySelector('input')) return;
 
     const content = (window.DB.contents || []).find(c => idEq(c.id, contentId));
     if (!content) return;
+    if (SD.isContentFrozen(content)) { toast('记录涉及已冻结月份，请先解冻再编辑', 'error'); return; }
     const pub = (content.publications || []).find(p => idEq(p.id, pubId));
     const current = pub && pub.views != null ? pub.views : '';
 
@@ -1825,10 +1890,10 @@
   }
 
   function _inlineEditDate(contentId, pubId, tdEl) {
-    if (SD.isMonthFrozen(state.year, state.month)) { toast('该月已冻结，请先解冻再编辑', 'error'); return; }
     if (tdEl.querySelector('input')) return;
     const content = (window.DB.contents || []).find(c => idEq(c.id, contentId));
     if (!content) return;
+    if (SD.isContentFrozen(content)) { toast('记录涉及已冻结月份，请先解冻再编辑', 'error'); return; }
     const pub = (content.publications || []).find(p => idEq(p.id, pubId));
     const current = pub ? (pub.date || '') : '';
     const input = document.createElement('input');
@@ -1956,12 +2021,12 @@
     DB._coAcctSuffix_v1 = true;
     if (window.saveData) window.saveData();
   }
-  function _companyList() {
+  function _companyList(q = '') {
     const mk = _companyMonthKey();
-    const q = (state.q || '').trim().toLowerCase();
+    q = q.trim().toLowerCase();
     return _companyStore()
       .filter(p => {
-        if ((p.date || '').slice(0, 7) !== mk) return false;
+        if (!q && (p.date || '').slice(0, 7) !== mk) return false;
         const accs = _coAccountsOf(p);
         if (state.coAccount && !accs.includes(state.coAccount)) return false;
         if (q && !(accs.join(' ').toLowerCase().includes(q) || (p.title || '').toLowerCase().includes(q))) return false;
@@ -1975,12 +2040,11 @@
 
   function renderCompany(page) {
     _migrateCompanyAccounts();
-    const list = _companyList();
-    const stats = _companyStats(list);
+    const stats = _companyStats(_companyList());
     page.innerHTML = `
       ${renderCompanyToolbar(stats)}
       ${renderTabs()}
-      <div id="__comm-list-host__">${renderCompanyList(list)}</div>
+      <div id="__comm-list-host__">${renderCompanySearchList()}</div>
     `;
     bindCompanyToolbar();
     setTimeout(_alignFrozenCols, 0);
@@ -1995,13 +2059,13 @@
         <button class="sched-month-btn" onclick="CommunicationPage._prevMonth()">‹</button>
         <div class="sched-month-current" style="min-width:96px">${monthLabel}</div>
         <button class="sched-month-btn" onclick="CommunicationPage._nextMonth()">›</button>
-        <input id="__co-search__" class="search-input" style="width:120px"
-               placeholder="🔍 搜账号/标题" value="${escapeAttr(state.q)}">
+        <input type="search" id="__co-search__" class="search-input" style="width:120px"
+               placeholder="搜账号/标题" aria-label="跨月搜索账号或标题" value="${escapeAttr(state.coQuery)}">
         <select id="__co-acc__" class="filter-select" style="width:150px">${accOpts.join('')}</select>
 
         <div style="display:flex;gap:18px;margin-left:16px;padding:0 14px;border-left:1px solid var(--border)">
           <div>
-            <div style="font-size:.72rem;color:var(--text-muted)">发布条数</div>
+            <div style="font-size:.72rem;color:var(--text-muted)">${monthLabel} 发布条数</div>
             <div style="font-weight:600;color:var(--primary)">${stats.count} 条</div>
             <div style="font-size:.66rem;color:var(--text-muted)">当月</div>
           </div>
@@ -2020,12 +2084,20 @@
     `;
   }
 
+  function renderCompanySearchList() {
+    const q = state.coQuery.trim();
+    const list = _companyList(q);
+    if (!q) return renderCompanyList(list);
+    const page = HistorySearch.page(list, state.searchPage);
+    state.searchPage = page.index;
+    return HistorySearch.controls(page, 'CommunicationPage._searchPage') + renderCompanyList(page.items);
+  }
+
   function renderCompanyList(list) {
     if (!list.length) {
       return `<div style="background:var(--bg-panel);border-radius:var(--radius);padding:60px 16px;text-align:center;color:var(--text-muted);box-shadow:var(--shadow)">
         <div style="font-size:2rem;margin-bottom:8px">🏢</div>
-        <div>本月暂无公司账号发布记录</div>
-        <div style="font-size:.78rem;color:var(--text-muted);margin-top:6px">点击右上「＋ 新增发布」录入；这里是独立记录本，不影响其它模块</div>
+        <div>${state.coQuery.trim() ? '没有匹配的记录' : '本月暂无公司账号发布记录'}</div>
       </div>`;
     }
     const accChips = accs => accs.length
@@ -2069,20 +2141,19 @@
   }
 
   function bindCompanyToolbar() {
-    const s = document.getElementById('__co-search__');
-    if (s) {
-      let t; s.addEventListener('input', e => {
-        clearTimeout(t);
-        t = setTimeout(() => { state.q = e.target.value; _paintCompanyList(); }, 200);
-      });
-    }
+    bindSearch('__co-search__', 'coQuery', _paintCompanyList);
     const a = document.getElementById('__co-acc__');
-    if (a) a.addEventListener('change', e => { state.coAccount = e.target.value; render(); });
+    if (a) a.addEventListener('change', e => {
+      state.coQuery = document.getElementById('__co-search__').value;
+      state.coAccount = e.target.value;
+      resetSearchPage();
+      render();
+    });
   }
   function _paintCompanyList() {
     const host = document.getElementById('__comm-list-host__');
     if (!host) { render(); return; }
-    host.innerHTML = renderCompanyList(_companyList());
+    host.innerHTML = renderCompanySearchList();
   }
 
   /* ---- 公司账号 · 新增/编辑抽屉 ---- */
@@ -2240,7 +2311,7 @@
     closeCompanyEditor();
     // 跳到该记录所在月份，确保能立刻看到（即使当前在别的月）
     const [y, m] = date.slice(0, 7).split('-').map(Number);
-    if (y && m) { state.year = y; state.month = m; }
+    if (y && m && !state.coQuery.trim()) { state.year = y; state.month = m; }
     render();
     window.toast && window.toast(wasEdit ? '已更新' : '已新增', 'success');
   }
@@ -2439,7 +2510,7 @@
     openCompanyEditor, _companySave, _companyDelete, _closeCompanyEditor: closeCompanyEditor,
     _companyToggleHot, _coSyncForm, _coToggleAllAccounts, _coAccChanged,
     openAccountManager, _coAddAccountFromInput, _coRenameAccount, _coDeleteAccount, _coQuickAddAccount,
-    _setMainPlatform, _prevMonth, _nextMonth,
+    _setMainPlatform, _prevMonth, _nextMonth, _searchPage,
     _save, _delete, _closeEditor: closeEditor, _toSettlement, _schedToSettlement,
     _setEditorMainPlatform, _toggleSyncPlatform, _rebuildSyncWrap,
     _addPub, _removePub, _updatePub, _updateSnapshot,

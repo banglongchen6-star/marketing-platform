@@ -121,6 +121,18 @@ test('organization auth, persistence, merging, exports and restart isolation', a
   assert.equal((await api('/api/data',{token:ad,body:{_organization_id:'domestic',_epoch:latest._epoch,_baseRev:latest._rev}})).status,409);
   const dl=await api('/api/logs',{token:ad}),ol=await api('/api/logs',{token:ao});
   assert.ok(!JSON.stringify(dl.body).includes('测试海外达人'));assert.ok(JSON.stringify(ol.body).includes('测试海外达人'));
+  const searchLogs = await api('/api/logs?' + new URLSearchParams({ q: ' 测试海外达人 ' }), { token:ao });
+  assert.ok(searchLogs.body.total > 0, 'log text search covers retained records and ignores surrounding whitespace');
+  assert.equal((await api('/api/logs?' + new URLSearchParams({ q: '测试海外达人' }), { token:ad })).body.total,0);
+  const allDomesticLogs = dl.body.logs;
+  assert.ok(allDomesticLogs.length >= 2);
+  const logPage = await api('/api/logs?limit=1&page=1', { token:ad });
+  assert.equal(logPage.body.total, dl.body.total);
+  assert.equal(logPage.body.page, 1);
+  assert.deepEqual(logPage.body.logs, allDomesticLogs.slice(1, 2));
+  const lastLogPage = await api('/api/logs?limit=1&page=9999', { token:ad });
+  assert.equal(lastLogPage.body.page, dl.body.total - 1);
+  assert.deepEqual(lastLogPage.body.logs, allDomesticLogs.slice(-1));
   assert.equal((await api('/api/backups',{token:bd})).status,403);
   const backups=await api('/api/backups',{token:ao});assert.ok(backups.body.length>0);
   const backup=await api('/api/backups/'+backups.body[0].filename,{token:ao});assert.equal(backup.body._organization_id,'overseas');assert.equal(backup.body.contents[0].id,'co');

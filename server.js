@@ -345,21 +345,24 @@ app.post('/api/data', requireAuth, (req, res) => {
 /* ========== 操作日志 API ========== */
 app.get('/api/logs', requireAuth, requireManager, (req, res) => {
   try {
-    let logs = merger.readLogs(req.org.logFile);
+    const allLogs = merger.readLogs(req.org.logFile);
+    let logs = allLogs;
     const { user, module: mod, action, q, days } = req.query;
     if (user)   logs = logs.filter(l => l.user === user);
     if (mod)    logs = logs.filter(l => l.module === mod);
     if (action) logs = logs.filter(l => l.action === action);
     if (days)   { const from = Date.now() - Number(days) * 86400000; logs = logs.filter(l => l.at >= from); }
     if (q) {
-      const lo = String(q).toLowerCase();
+      const lo = String(q).trim().toLowerCase();
       logs = logs.filter(l => (l.target || '').toLowerCase().includes(lo) || (l.changes || []).join(' ').toLowerCase().includes(lo));
     }
     const total = logs.length;
-    const limit = Math.min(Number(req.query.limit) || 200, 1000);
-    res.json({ total, logs: logs.slice(0, limit),
-      users: [...new Set(merger.readLogs(req.org.logFile).map(l => l.user))].filter(Boolean),
-      modules: [...new Set(merger.readLogs(req.org.logFile).map(l => l.module))].filter(Boolean) });
+    const limit = Math.max(1, Math.min(Math.floor(Number(req.query.limit)) || 200, 1000));
+    const page = Math.max(0, Math.min(Math.floor(Number(req.query.page)) || 0, Math.ceil(total / limit) - 1));
+    const offset = page * limit;
+    res.json({ total, page, logs: logs.slice(offset, offset + limit),
+      users: [...new Set(allLogs.map(l => l.user))].filter(Boolean),
+      modules: [...new Set(allLogs.map(l => l.module))].filter(Boolean) });
   } catch(e) { res.status(500).json({ error: '读取日志失败' }); }
 });
 

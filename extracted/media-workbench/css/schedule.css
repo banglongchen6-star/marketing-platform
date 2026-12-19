@@ -1586,3 +1586,17 @@ textarea.sched-form-control { resize: vertical; min-height: 60px; }
   margin-bottom: 8px;
   font-size: .9rem;
 }
+
+.history-search-controls,
+.history-search-controls nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.history-search-controls {
+  justify-content: space-between;
+  padding: 8px 12px;
+  color: var(--text-secondary);
+  font-size: .8rem;
+}

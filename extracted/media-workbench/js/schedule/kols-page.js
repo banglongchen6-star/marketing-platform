@@ -13,6 +13,7 @@
   const state = {
     tab: 'candidates', // 'candidates' | 'collaborated'
     q: '',
+    searchPage: 0,
     platform: '',
     bd_id: '',
     sort: 'created_desc',
@@ -29,23 +30,26 @@
   /* ------------------------- 已合作达人数据（来自已结算） ------------------------- */
   function getCollaboratedKols() {
     const settled = (window.DB.settlements || []).filter(s => s.settled);
-    const kolMap = {};
+    const scheduleById = new Map((window.DB.schedules || []).filter(s => !s.deleted_at).map(s => [String(s.id), s]));
+    const kolMap = new Map();
     settled.forEach(st => {
-      const sched = (window.DB.schedules || []).find(s => s.id === st.schedule_id && !s.deleted_at);
+      const sched = scheduleById.get(String(st.schedule_id));
       if (!sched) return;
-      const key = sched.kol_id || ('n:' + (sched.kol_name || ''));
-      if (!kolMap[key]) {
-        kolMap[key] = {
+      const key = sched.kol_id ? `id:${sched.kol_id}` : `name:${sched.kol_name || ''}`;
+      if (!kolMap.has(key)) {
+        kolMap.set(key, {
           kol_id: sched.kol_id || null,
           name: sched.kol_name || '—',
           platforms: [],
           bd_id: sched.bd_id || null,
+          bdIds: new Set(),
           totalAmount: 0,
           count: 0,
           lastDate: '',
-        };
+        });
       }
-      const entry = kolMap[key];
+      const entry = kolMap.get(key);
+      if (sched.bd_id) entry.bdIds.add(String(sched.bd_id));
       entry.totalAmount += Number(st.amount) || 0;
       entry.count++;
       const plats = Array.isArray(sched.platforms) ? sched.platforms : (sched.platform ? [sched.platform] : []);
@@ -54,7 +58,7 @@
         entry.lastDate = sched.schedule_date || '';
       }
     });
-    return Object.values(kolMap);
+    return Array.from(kolMap.values());
   }
 
   /* ------------------------- 渲染 ------------------------- */
@@ -64,19 +68,15 @@
     page.innerHTML = `
       ${renderTabBar()}
       ${renderToolbar()}
-      ${renderList()}
+      <div id="__kols-list-host__">${renderList()}</div>
     `;
     bindToolbar();
   }
 
   function renderTabBar() {
-    const collaboratedCount = getCollaboratedKols().length;
-    const candidateCount = SD.listKols().filter(k => {
-      const col = getCollaboratedKols();
-      const colIds = new Set(col.map(c => c.kol_id).filter(Boolean));
-      const colNames = new Set(col.map(c => c.name));
-      return !(k.id && colIds.has(k.id)) && !colNames.has(k.name);
-    }).length;
+    const collaborated = getCollaboratedKols();
+    const collaboratedCount = collaborated.length;
+    const candidateCount = excludeCollaborated(SD.listKols(), collaborated).length;
     return `
       <div class="sched-tab-bar" style="margin:0 0 14px;background:var(--bg-panel);border-radius:var(--radius);padding:0 8px;box-shadow:var(--shadow);border-bottom:none">
         <button class="sched-tab ${state.tab==='candidates'?'active':''}" onclick="KolsPage._switchTab('candidates')">
@@ -91,6 +91,7 @@
 
   function _switchTab(tab) {
     state.tab = tab;
+    state.searchPage = 0;
     render();
   }
 
@@ -101,14 +102,14 @@
     // 工具栏分两段，按钮组用 flex-shrink:0 + nowrap 保证不分散
     return `
       <div class="filter-bar">
-        <input id="__kols-search__" class="search-input"
+        <input id="__kols-search__" type="search" class="search-input" aria-label="搜索达人名、主页、备注或达人类型"
                placeholder="🔍 搜达人名 / 主页 / 备注 / 达人类型" value="${escapeAttr(state.q)}">
         <select id="__kols-platform__" class="filter-select">
           ${platOpts.join('')}
         </select>
         <select id="__kols-bd__" class="filter-select">
           <option value="">全部 BD</option>
-          ${(SD.listBdPersonnel?SD.listBdPersonnel():SD.listBds()).map(b => `<option value="${escapeAttr(b.id)}" ${state.bd_id===b.id?'selected':''}>${escapeHtml(b.name)}${b._kind==='supervisor'?'（主管）':''}</option>`).join('')}
+          ${(SD.listBdPersonnel?SD.listBdPersonnel():SD.listBds()).map(b => `<option value="${escapeAttr(b.id)}" ${String(state.bd_id)===String(b.id)?'selected':''}>${escapeHtml(b.name)}${b._kind==='supervisor'?'（主管）':''}</option>`).join('')}
         </select>
         <select id="__kols-sort__" class="filter-select">
           <option value="created_desc" ${state.sort==='created_desc'?'selected':''}>最近添加</option>
@@ -133,51 +134,65 @@
   function bindToolbar() {
     const s = document.getElementById('__kols-search__');
     if (s) {
-      let t;
-      s.addEventListener('input', e => {
-        clearTimeout(t);
-        t = setTimeout(() => { state.q = e.target.value; paintList(); }, 200);
-      });
+      const onSearch = event => {
+        if (event.isComposing || s.value === state.q) return;
+        state.q = s.value;
+        state.searchPage = 0;
+        paintList(false);
+      };
+      s.addEventListener('input', onSearch);
+      s.addEventListener('compositionend', onSearch);
     }
     const p = document.getElementById('__kols-platform__');
-    if (p) p.addEventListener('change', e => { state.platform = e.target.value; paintList(); });
+    if (p) p.addEventListener('change', e => { state.platform = e.target.value; state.searchPage = 0; paintList(false); });
     const bd = document.getElementById('__kols-bd__');
-    if (bd) bd.addEventListener('change', e => { state.bd_id = e.target.value; paintList(); });
+    if (bd) bd.addEventListener('change', e => { state.bd_id = e.target.value; state.searchPage = 0; paintList(false); });
     const so = document.getElementById('__kols-sort__');
-    if (so) so.addEventListener('change', e => { state.sort = e.target.value; paintList(); });
+    if (so) so.addEventListener('change', e => { state.sort = e.target.value; state.searchPage = 0; paintList(false); });
   }
 
-  function paintList() {
+  function paintList(preserveScroll = true) {
     const host = document.getElementById('__kols-list-host__');
     if (!host) return;
-    const top = host.scrollTop; // 保留滚动位置，避免操作后跳回顶部
-    host.outerHTML = renderList();
+    const top = preserveScroll ? host.querySelector('.ui-fit-bottom')?.scrollTop : 0;
+    host.innerHTML = renderList();
     if (top) requestAnimationFrame(() => {
-      const nh = document.getElementById('__kols-list-host__');
+      const nh = host.querySelector('.ui-fit-bottom');
       if (nh) nh.scrollTop = top;
     });
   }
 
-  function renderList() {
-    if (state.tab === 'collaborated') return renderCollaboratedList();
-
-    // 候选达人：DB.kols 中排除已合作的
-    const collaborated = getCollaboratedKols();
-    const colIds = new Set(collaborated.map(c => c.kol_id).filter(Boolean));
+  function excludeCollaborated(items, collaborated) {
+    const colIds = new Set(collaborated.filter(c => c.kol_id).map(c => String(c.kol_id)));
     const colNames = new Set(collaborated.map(c => c.name));
-    let items = SD.listKols({ q: state.q, platform: state.platform, bd_id: state.bd_id || undefined, sort: state.sort });
-    items = items.filter(k => !(k.id && colIds.has(k.id)) && !colNames.has(k.name));
+    return items.filter(k => !colIds.has(String(k.id)) && !colNames.has(k.name));
+  }
 
+  function renderList() {
+    const q = state.q.trim().toLowerCase();
+    const collaborated = state.tab === 'collaborated';
+    const items = collaborated ? getCollaboratedResults(q) : excludeCollaborated(
+      SD.listKols({ q, platform: state.platform, sort: state.sort })
+        .filter(k => !state.bd_id || String(k.bd_id) === String(state.bd_id)), getCollaboratedKols()
+    );
+    const results = q ? HistorySearch.page(items, state.searchPage) : null;
+    if (results) state.searchPage = results.index;
+    const visible = results ? results.items : items;
+    return (results ? HistorySearch.controls(results, 'KolsPage._searchPage') : '') +
+      (collaborated ? renderCollaboratedList(visible, Boolean(q)) : renderCandidateList(visible, Boolean(q)));
+  }
+
+  function renderCandidateList(items, searching) {
     if (!items.length) {
-      return `<div id="__kols-list-host__" class="sched-empty" style="background:var(--bg-panel);border-radius:var(--radius);padding:60px 16px">
+      return `<div class="sched-empty" style="background:var(--bg-panel);border-radius:var(--radius);padding:60px 16px">
         <div style="font-size:2rem;margin-bottom:8px">📚</div>
-        <div>候选达人库还是空的</div>
-        <div style="font-size:.78rem;color:var(--text-muted);margin-top:8px">点击「＋ 新增达人」添加，或在排期编辑器里搜索时一键创建。</div>
+        <div>${searching ? '没有匹配的候选达人' : '候选达人库还是空的'}</div>
+        ${searching ? '' : '<div style="font-size:.78rem;color:var(--text-muted);margin-top:8px">点击「＋ 新增达人」添加，或在排期编辑器里搜索时一键创建。</div>'}
       </div>`;
     }
-    const rows = items.map(renderRow).join('');
+    const rows = items.map(k => renderRow(k, searching)).join('');
     return `
-      <div id="__kols-list-host__" class="ui-fit-bottom" style="background:var(--bg-panel);border-radius:var(--radius);box-shadow:var(--shadow);overflow:auto;max-height:calc(100vh - 210px)">
+      <div class="ui-fit-bottom" style="background:var(--bg-panel);border-radius:var(--radius);box-shadow:var(--shadow);overflow:auto;max-height:calc(100vh - 210px)">
         <table class="sched-budget-table">
           <thead>
             <tr>
@@ -200,24 +215,27 @@
     `;
   }
 
-  function renderCollaboratedList() {
-    let items = getCollaboratedKols();
-    // 搜索过滤
-    if (state.q) {
-      const lo = state.q.toLowerCase();
-      items = items.filter(k => (k.name || '').toLowerCase().includes(lo) || (k.category || '').toLowerCase().includes(lo));
-    }
+  function getCollaboratedResults(q) {
+    const kolById = new Map((window.DB.kols || []).map(k => [String(k.id), k]));
+    return getCollaboratedKols().map(k => ({ ...k, record: kolById.get(String(k.kol_id)) }))
+      .filter(k => !state.platform || k.platforms.includes(state.platform))
+      .filter(k => !state.bd_id || k.bdIds.has(String(state.bd_id)))
+      .filter(k => !q || [k.name, k.record?.name, k.record?.homepage, k.record?.notes, k.record?.category]
+        .some(value => String(value || '').toLowerCase().includes(q)))
+      .sort((a, b) => b.lastDate.localeCompare(a.lastDate));
+  }
+
+  function renderCollaboratedList(items, searching) {
     if (!items.length) {
-      return `<div id="__kols-list-host__" class="sched-empty" style="background:var(--bg-panel);border-radius:var(--radius);padding:60px 16px">
+      return `<div class="sched-empty" style="background:var(--bg-panel);border-radius:var(--radius);padding:60px 16px">
         <div style="font-size:2rem;margin-bottom:8px">🤝</div>
-        <div>暂无已合作达人</div>
-        <div style="font-size:.78rem;color:var(--text-muted);margin-top:8px">完成结算后达人会自动出现在这里。</div>
+        <div>${searching ? '没有匹配的已合作达人' : '暂无已合作达人'}</div>
+        ${searching ? '' : '<div style="font-size:.78rem;color:var(--text-muted);margin-top:8px">完成结算后达人会自动出现在这里。</div>'}
       </div>`;
     }
-    // 按最近合作日期降序
-    items.sort((a, b) => (b.lastDate || '').localeCompare(a.lastDate || ''));
     const rows = items.map(k => {
-      const bd = k.bd_id ? SD.findBdPersonById(k.bd_id) : null;
+      const bdId = state.bd_id || k.bd_id;
+      const bd = bdId ? SD.findBdPersonById(bdId) : null;
       const bdCell = bd
         ? `<span class="sched-card-chip" style="background:${bd.color}20;color:${bd.color};font-weight:500">${escapeHtml(bd.name)}</span>`
         : '<span style="color:var(--text-muted)">—</span>';
@@ -225,7 +243,7 @@
         ? k.platforms.map(p => `<span class="sched-card-chip platform">${escapeHtml(p)}</span>`).join(' ')
         : '—';
       // 查 KOL 库里有无对应记录（用于显示粉丝量/备注）
-      const kolRecord = k.kol_id ? (window.DB.kols || []).find(r => r.id === k.kol_id) : null;
+      const kolRecord = k.record;
       const rowBorder = bd ? bd.color : '#e5e7eb';
       return `
         <tr style="border-left:3px solid ${rowBorder}">
@@ -240,7 +258,7 @@
         </tr>`;
     }).join('');
     return `
-      <div id="__kols-list-host__" class="ui-fit-bottom" style="background:var(--bg-panel);border-radius:var(--radius);box-shadow:var(--shadow);overflow:auto;max-height:calc(100vh - 210px)">
+      <div class="ui-fit-bottom" style="background:var(--bg-panel);border-radius:var(--radius);box-shadow:var(--shadow);overflow:auto;max-height:calc(100vh - 210px)">
         <table class="sched-budget-table">
           <thead>
             <tr>
@@ -260,7 +278,7 @@
     `;
   }
 
-  function renderRow(k) {
+  function renderRow(k, searching) {
     const stats = SD.getKolStats(k.id);
     const homepage = k.homepage
       ? `<a href="${escapeAttr(k.homepage)}" target="_blank" rel="noopener noreferrer"
@@ -275,7 +293,7 @@
     const borderColor = bd ? bd.color : '#e5e7eb';
     return `
       <tr style="cursor:pointer;border-left:3px solid ${borderColor}" onclick="KolsPage.openEditor('${k.id}')">
-        <td style="padding-left:12px"><strong>${escapeHtml(k.name)}</strong></td>
+        <td style="padding-left:12px"><strong>${escapeHtml(k.name)}</strong>${searching && k.created_at ? `<br><small>录入 ${escapeHtml(k.created_at.slice(0, 10))}</small>` : ''}</td>
         <td>${k.category ? `<span style="font-size:.78rem;padding:2px 8px;border-radius:10px;background:var(--primary-light);color:var(--primary)">${escapeHtml(k.category)}</span>` : '<span style="color:var(--text-muted)">—</span>'}</td>
         <td>${bdCell}</td>
         <td>${k.platform ? `<span class="sched-card-chip platform">${escapeHtml(k.platform)}</span>` : '—'}</td>
@@ -726,6 +744,7 @@
     _editFollowers, _saveFollowers, _followersKey,
     refreshAllFollowers,
     _switchTab,
+    _searchPage(index) { state.searchPage = index; paintList(false); },
   };
   console.log('[KolsPage] 已就绪');
 })();

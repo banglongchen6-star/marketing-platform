@@ -978,6 +978,33 @@
     // matches.length > 1（同名同平台，理论不会有）：保险起见不动
   }
 
+  function isContentFrozen(content) {
+    if (!content || !DB.frozenMonths?.length) return false;
+    const schedule = content.schedule_id && DB.schedules.find(row => idEq(row.id, content.schedule_id));
+    const dates = (content.publications || []).map(pub => pub.date).filter(Boolean);
+    if (schedule?.schedule_date) dates.push(schedule.schedule_date);
+    if (!dates.length) dates.push(content.created_at);
+    return dates.some(date => DB.frozenMonths.includes(String(date || '').slice(0, 7)));
+  }
+
+  function assertContentWritable(content) {
+    if (isContentFrozen(content)) throw new Error('记录涉及已冻结月份，请先解冻');
+  }
+
+  function contentSettlements(content) {
+    return (DB.settlements || []).filter(row =>
+      idEq(row.content_id, content.id) || idEq(row.schedule_id, content.schedule_id));
+  }
+
+  function contentDeleteIssue(content, linked = contentSettlements(content)) {
+    if (isContentFrozen(content)) return '记录涉及已冻结月份，请先解冻';
+    if (linked.some(row => row.settled || normalizeSettlementPayments(row)
+      .some(payment => payment.paid_date || payment.actual_paid_date))) {
+      return '达人结算中已有付款记录，无法删除该内容';
+    }
+    return '';
+  }
+
   function createContent(data) {
     // schedule_id 为 null 表示「不关联排期」，此时 kol_name 必填
     if (data.schedule_id) {
@@ -1005,6 +1032,7 @@
       created_at: nowISO(),
       updated_at: nowISO(),
     };
+    assertContentWritable(row);
     DB.contents.push(row);
     // 粉丝量反哺达人库
     _syncContentFansToKol(row);
@@ -1020,6 +1048,8 @@
     const before = DB.contents[idx];
     const next = { ...before, ...patch, updated_at: nowISO() };
     if (patch.publications) next.publications = patch.publications.map(normalizePublication);
+    assertContentWritable(before);
+    assertContentWritable(next);
     DB.contents[idx] = next;
     // 粉丝量被改动时才反哺达人库（避免无关编辑反复推旧值）
     if ('fans' in patch && Number(patch.fans) !== Number(before.fans)) {
@@ -1043,13 +1073,15 @@
   }
 
   function deleteContent(id) {
-    const before = DB.contents.length;
-    if (!DB.contents.find(x => idEq(x.id, id))) throw new Error('内容记录不存在');
-    const linked = (DB.settlements || []).filter(s => idEq(s.content_id, id) || (s.schedule_id && idEq(DB.contents.find(c => idEq(c.id, id))?.schedule_id, s.schedule_id)));
-    const hasPaid = linked.some(s => (s.payments || []).some(p => !!p.paid_date));
-    if (hasPaid) throw new Error('达人结算中已有付款记录，无法删除该内容');
-    DB.settlements = (DB.settlements || []).filter(s => !linked.find(l => l.id === s.id));
-    DB.contents = DB.contents.filter(x => x.id !== id);
+    const index = DB.contents.findIndex(row => idEq(row.id, id));
+    if (index < 0) throw new Error('内容记录不存在');
+    const content = DB.contents[index];
+    const linked = contentSettlements(content);
+    const issue = contentDeleteIssue(content, linked);
+    if (issue) throw new Error(issue);
+    const linkedSet = new Set(linked);
+    DB.settlements = (DB.settlements || []).filter(row => !linkedSet.has(row));
+    DB.contents.splice(index, 1);
     saveData();
     return { ok: true, deletedSettlements: linked.length };
   }
@@ -1268,6 +1300,11 @@
    */
   function listContents({ year, month, mainPlatform, bd_id, q, withPlaceholders = false } = {}) {
     let rows = DB.contents.slice();
+    const keyword = String(q || '').trim().toLowerCase();
+    const schedulesById = new Map();
+    if (keyword || bd_id) {
+      (DB.schedules || []).forEach(row => schedulesById.set(String(row.id), row));
+    }
     if (year && month) {
       // 按"主平台首条 publication 的发布日期"在该月内；
       // 不关联排期且未填发布日期时，回落到 created_at 所在月
@@ -1289,17 +1326,13 @@
       rows = rows.filter(c => {
         // 不关联排期：按内容自身的 bd_id 归属（手动补录的内容也能按 BD 筛出来）
         if (!c.schedule_id) return idEq(c.bd_id, bd_id);
-        const s = DB.schedules.find(x => idEq(x.id, c.schedule_id));
-        return s && idEq(s.bd_id, bd_id);
+        return idEq(schedulesById.get(String(c.schedule_id))?.bd_id, bd_id);
       });
     }
-    if (q) {
-      const lo = String(q).toLowerCase().trim();
+    if (keyword) {
       rows = rows.filter(c => {
-        // 不关联排期：搜 kol_name
-        if (!c.schedule_id) return (c.kol_name || '').toLowerCase().includes(lo);
-        const s = DB.schedules.find(x => idEq(x.id, c.schedule_id));
-        return s && (s.kol_name || '').toLowerCase().includes(lo);
+        const schedule = c.schedule_id && schedulesById.get(String(c.schedule_id));
+        return (schedule?.kol_name || c.kol_name || '').toLowerCase().includes(keyword);
       });
     }
 
@@ -1319,9 +1352,8 @@
         });
       }
       if (bd_id) scheds = scheds.filter(s => idEq(s.bd_id, bd_id));
-      if (q) {
-        const lo = String(q).toLowerCase().trim();
-        scheds = scheds.filter(s => (s.kol_name || '').toLowerCase().includes(lo));
+      if (keyword) {
+        scheds = scheds.filter(s => (s.kol_name || '').toLowerCase().includes(keyword));
       }
       rows = rows.concat(scheds.map(s => ({
         _placeholder: true,
@@ -1333,17 +1365,20 @@
       })));
     }
 
-    // 排序：有内容记录按发布日期，占位行按排期日期
-    rows.sort((a, b) => {
-      const getDate = x => {
-        if (x._placeholder) {
-          const s = DB.schedules.find(ss => idEq(ss.id, x.schedule_id));
-          return s?.schedule_date || '';
-        }
-        return (x.publications||[])[0]?.date || x.created_at || '';
-      };
-      return getDate(b).localeCompare(getDate(a));
-    });
+    // 历史搜索按当前平台最近的发布日期排序；未排期内容使用录入日期。
+    const dateFor = content => {
+      if (content._placeholder) return content.created_at;
+      const publications = content.publications || [];
+      if (keyword && !year && !month) {
+        const latestDate = publications.reduce((latest, pub) => {
+          if (mainPlatform && mainPlatform !== '全部' && pub.platform !== mainPlatform) return latest;
+          return pub.date && pub.date > latest ? pub.date : latest;
+        }, '');
+        return latestDate || schedulesById.get(String(content.schedule_id))?.schedule_date || content.created_at || '';
+      }
+      return publications[0]?.date || content.created_at || '';
+    };
+    rows.sort((a, b) => dateFor(b).localeCompare(dateFor(a)));
     return rows;
   }
 
@@ -2253,7 +2288,7 @@
     searchKols, quickCreateKol, listKols, getKolStats,
     createKol, updateKol, deleteKol, batchImportKols,
     // contents (传播执行)
-    createContent, updateContent, deleteContent,
+    createContent, updateContent, deleteContent, isContentFrozen, assertContentWritable, contentDeleteIssue,
     listContents, resolveContent, getCommunicationKPI, getPublishedPublications, listPublishedContents, getPublishedStats, getSettlementPayStatus, normalizeSettlementPayments,
     // 美元折算（海外组织）
     usesUsd, feeSymbol, fxRateOn, collabFx, contentPriceCny,
